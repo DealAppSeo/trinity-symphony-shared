@@ -174,7 +174,7 @@ async function run() {
     await test(`${pathName}: a known-answer task is sent with no tools and told its reply is saved`, async () => {
       const { a, llmCalls } = agent({ output: REPLY });
       await runPath(a, kaTask(21));
-      assert.deepEqual(llmCalls[0].opts, { tools: false });
+      assert.deepEqual(llmCalls[0].opts, { tools: false, judge: true }); // judge: JUDGE_MODEL_FIRST applies (model-rotation.test.js)
       assert.ok(llmCalls[0].prompt.includes(cp.REPLY_RULE));
       assert.ok(!llmCalls[0].prompt.includes('save_artifact'), 'no instruction to call a tool it does not have');
     });

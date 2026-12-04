@@ -46,7 +46,7 @@ async function run() {
   const test = async (name, fn) => {
     console.log = () => {}; console.warn = () => {}; console.error = () => {};
     process.env = { ...ORIG.env, GROQ_API_KEY: 'test-not-a-key', NVIDIA_API_KEY: 'test-not-a-key', OPENROUTER_API_KEY: 'test-not-a-key', OPENROUTER_MODEL: 'x/y:free' };
-    for (const k of ['LLM_GATEWAY_FIRST', 'LITELLM_URL', 'LITELLM_MASTER_KEY', 'ENGINE_LLM_PROXY', 'SEAN_PAID_LOOP', 'ALLOW_PAID', 'FREE_ROTATE_BY_AGENT']) delete process.env[k];
+    for (const k of ['LLM_GATEWAY_FIRST', 'LITELLM_URL', 'LITELLM_MASTER_KEY', 'ENGINE_LLM_PROXY', 'SEAN_PAID_LOOP', 'ALLOW_PAID', 'FREE_ROTATE_BY_AGENT', 'JUDGE_MODEL_FIRST']) delete process.env[k];
     gate.resetExhaustion();
     try { await fn(); ORIG.log(`  ok ${name}`); passed++; }
     catch (e) { ORIG.log(`  FAIL ${name}: ${e.message}`); process.exitCode = 1; }
@@ -121,7 +121,35 @@ async function run() {
     assert.equal((await agent('trinity-orch', ['groq']).callLLM('q')).model, 'openai/gpt-oss-20b');
   });
 
-  ORIG.log(`model-rotation.test.js: ${passed}/8 passed`);
+  // ── JUDGE_MODEL_FIRST: a known-answer judgment asks the named model first (2026-12-01: gpt-oss vetoed
+  // ~25% of statements that should pass; Nemotron 0.92-0.96 on those) ──
+  const NEMO = [{ provider: 'groq', model: 'openai/gpt-oss-20b' }, { provider: 'openrouter', model: 'nvidia/nemotron-3-ultra:free' },
+    { provider: 'nvidia', model: 'nvidia/nemotron-3-ultra-550b-a55b' }, { provider: 'cerebras', model: 'gpt-oss-120b' }];
+  await test('gate: preferModel moves matching free slots first, in order; empty or no match changes nothing; paid never jumps', async () => {
+    assert.deepEqual(names(gate.orderProviders([...NEMO], { preferModel: 'Nemotron ', env: {} })), ['openrouter', 'nvidia', 'groq', 'cerebras']);
+    assert.deepEqual(names(gate.orderProviders([...NEMO], { rotateBy: 1, env: ON, preferModel: 'nemotron' })), ['openrouter', 'nvidia', 'cerebras', 'groq'], 'after rotation, the rest keep the rotated order');
+    for (const p of [undefined, '', '  ', 'no-such-model']) assert.deepEqual(names(gate.orderProviders([...NEMO], { preferModel: p, env: {} })), ['groq', 'cerebras', 'openrouter', 'nvidia']);
+    const paid = [{ provider: 'groq', model: 'g' }, { provider: 'openai', model: 'nemotron-lookalike' }];
+    assert.deepEqual(names(gate.orderProviders(paid, { preferModel: 'nemotron', allowPaid: true, env: {} })), ['groq', 'openai']);
+  });
+
+  await test('real callLLM: JUDGE_MODEL_FIRST sends a judgment to Nemotron first, skipping the gateway; other calls and unset are unchanged', async () => {
+    const firstHost = async (opts) => {
+      const hosts = [];
+      global.fetch = async (u) => { hosts.push(new URL(u).host); return ok('m'); };
+      await agent('trinity-orch', ['groq', 'openrouter', 'nvidia']).callLLM('q', opts);
+      return hosts[0];
+    };
+    assert.equal(await firstHost({ tools: false, judge: true }), 'api.groq.com', 'unset: off');
+    process.env.JUDGE_MODEL_FIRST = 'nemotron';
+    assert.equal(await firstHost({ tools: false, judge: true }), 'integrate.api.nvidia.com');
+    assert.equal(await firstHost({}), 'api.groq.com', 'not a judgment: unchanged');
+    Object.assign(process.env, { LLM_GATEWAY_FIRST: 'true', LITELLM_URL: 'http://gw.test', LITELLM_MASTER_KEY: 'test-not-a-key' });
+    assert.equal(await firstHost({ tools: false, judge: true }), 'integrate.api.nvidia.com', 'gateway skipped for a judgment');
+    assert.equal(await firstHost({}), 'gw.test', 'gateway still first for everything else');
+  });
+
+  ORIG.log(`model-rotation.test.js: ${passed}/10 passed`);
 }
 
 run().catch((e) => { console.log = ORIG.log; ORIG.log(e); process.exit(1); });
