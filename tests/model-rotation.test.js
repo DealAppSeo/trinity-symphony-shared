@@ -149,6 +149,18 @@ async function run() {
     assert.equal(await firstHost({}), 'gw.test', 'gateway still first for everything else');
   });
 
+  await test('JUDGE_MODEL_FIRST failover: when Nemotron fails, the judgment moves on to the next provider (Codex on #133)', async () => {
+    process.env.JUDGE_MODEL_FIRST = 'nemotron';
+    const hosts = [];
+    global.fetch = async (u) => {
+      const h = new URL(u).host; hosts.push(h);
+      return h === 'integrate.api.nvidia.com' ? { ok: false, status: 500, text: async () => 'down', headers: { get: () => null }, json: async () => ({}) } : ok('m');
+    };
+    const r = await agent('trinity-orch', ['groq', 'openrouter', 'nvidia']).callLLM('q', { tools: false, judge: true });
+    assert.equal(r.output, 'done');
+    assert.deepEqual(hosts, ['integrate.api.nvidia.com', 'api.groq.com'], hosts.join());
+  });
+
   await test('JUDGE_MODEL_FIRST with no eligible matching model: the judgment goes exactly as without it (Codex on #133)', async () => {
     const firstHost = async (providers, opts) => {
       const hosts = [];
@@ -176,7 +188,7 @@ async function run() {
     assert.equal(await firstHost({ tools: false, judge: true }), 'integrate.api.nvidia.com');
   });
 
-  ORIG.log(`model-rotation.test.js: ${passed}/12 passed`);
+  ORIG.log(`model-rotation.test.js: ${passed}/13 passed`);
 }
 
 run().catch((e) => { console.log = ORIG.log; ORIG.log(e); process.exit(1); });
