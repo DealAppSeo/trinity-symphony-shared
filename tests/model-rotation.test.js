@@ -46,7 +46,7 @@ async function run() {
   const test = async (name, fn) => {
     console.log = () => {}; console.warn = () => {}; console.error = () => {};
     process.env = { ...ORIG.env, GROQ_API_KEY: 'test-not-a-key', NVIDIA_API_KEY: 'test-not-a-key', OPENROUTER_API_KEY: 'test-not-a-key', OPENROUTER_MODEL: 'x/y:free' };
-    for (const k of ['LLM_GATEWAY_FIRST', 'LITELLM_URL', 'LITELLM_MASTER_KEY', 'ENGINE_LLM_PROXY', 'SEAN_PAID_LOOP', 'ALLOW_PAID', 'FREE_ROTATE_BY_AGENT', 'JUDGE_MODEL_FIRST']) delete process.env[k];
+    for (const k of ['LLM_GATEWAY_FIRST', 'LITELLM_URL', 'LITELLM_MASTER_KEY', 'ENGINE_LLM_PROXY', 'SEAN_PAID_LOOP', 'ALLOW_PAID', 'FREE_ROTATE_BY_AGENT', 'JUDGE_MODEL_FIRST', 'REPID_API_URL', 'ENGINE_URL', 'REPID_API_KEY']) delete process.env[k];
     gate.resetExhaustion();
     try { await fn(); ORIG.log(`  ok ${name}`); passed++; }
     catch (e) { ORIG.log(`  FAIL ${name}: ${e.message}`); process.exitCode = 1; }
@@ -149,7 +149,34 @@ async function run() {
     assert.equal(await firstHost({}), 'gw.test', 'gateway still first for everything else');
   });
 
-  ORIG.log(`model-rotation.test.js: ${passed}/10 passed`);
+  await test('JUDGE_MODEL_FIRST with no eligible matching model: the judgment goes exactly as without it (Codex on #133)', async () => {
+    const firstHost = async (providers, opts) => {
+      const hosts = [];
+      global.fetch = async (u) => { hosts.push(new URL(u).host); return ok('m'); };
+      await agent('trinity-orch', providers).callLLM('q', opts);
+      return hosts[0];
+    };
+    process.env.JUDGE_MODEL_FIRST = 'nemotron';
+    Object.assign(process.env, { LLM_GATEWAY_FIRST: 'true', LITELLM_URL: 'http://gw.test', LITELLM_MASTER_KEY: 'test-not-a-key' });
+    assert.equal(await firstHost(['groq'], { tools: false, judge: true }), 'gw.test', 'no Nemotron key: gateway, as before');
+    gate.markExhausted('nvidia'); gate.markExhausted('openrouter');
+    assert.equal(await firstHost(['groq', 'openrouter', 'nvidia'], { tools: false, judge: true }), 'gw.test', 'Nemotron out of quota: gateway, as before');
+    assert.equal(gate.preferredAvailable([{ provider: 'openai', model: 'nemotron-lookalike' }], 'nemotron', { allowPaid: true, env: {} }), false, 'a paid slot never counts');
+  });
+
+  await test('engine proxy: a judgment with an eligible Nemotron skips it; any other call still goes to it first', async () => {
+    Object.assign(process.env, { SEAN_PAID_LOOP: 'loop3', ENGINE_LLM_PROXY: 'true', REPID_API_URL: 'https://engine.invalid', REPID_API_KEY: 'test-not-a-key', JUDGE_MODEL_FIRST: 'nemotron' });
+    const firstHost = async (opts) => {
+      const hosts = [];
+      global.fetch = async (u) => { hosts.push(new URL(u).host); return ok('m'); };
+      await agent('trinity-orch', ['groq', 'openrouter', 'nvidia']).callLLM('q', opts).catch(() => {});
+      return hosts[0];
+    };
+    assert.equal(await firstHost({}), 'engine.invalid', 'control: the proxy is live in this setup');
+    assert.equal(await firstHost({ tools: false, judge: true }), 'integrate.api.nvidia.com');
+  });
+
+  ORIG.log(`model-rotation.test.js: ${passed}/12 passed`);
 }
 
 run().catch((e) => { console.log = ORIG.log; ORIG.log(e); process.exit(1); });
