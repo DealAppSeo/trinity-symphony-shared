@@ -17,7 +17,7 @@ Object.assign(require.cache[PG_PATH], {
 });
 
 const A = require('../lib/ConstitutionalAgentV4');
-const { shortFormatOf, checkShortFormat } = require('../lib/short-format');
+const { shortFormatOf, checkShortFormat, isShapedPass } = require('../lib/short-format');
 const { buildFastPathResult } = require('../lib/substance-gate-client');
 
 const ctx = { log: async () => {}, supabase: null };
@@ -50,6 +50,15 @@ const VERDICT = 'Quote 1: FOUND. Quote 2: FOUND.\nVERDICT: PASS';
     assert.deepEqual(await validate(VERDICT, { ...check, metadata: JSON.stringify(check.metadata) }), { ok: true, format: 'verdict_line_v1' }, 'metadata as a string');
     assert.match((await validate('VERDICT: PASS [insert quote here]', check)).reason, /^template_placeholder_detected/, 'placeholders still fail first');
     assert.equal(checkShortFormat('nope', 'x').ok, false);
+    // Codex on #134: a verdict is a line of its own, and a plan is the whole reply.
+    assert.equal(checkShortFormat('verdict_line_v1', 'No VERDICT: PASS was found').ok, false, 'prose that mentions a verdict');
+    assert.equal(checkShortFormat('verdict_line_v1', 'Quote 1: FOUND\n> **VERDICT: PASS**').ok, true, 'markdown around the line');
+    assert.equal(checkShortFormat('json_object_v1', 'Plan: {"p1":"a"} thanks').ok, false, 'object inside prose');
+    assert.equal(checkShortFormat('json_object_v1', '[{"p1":"a"}]').ok, false, 'object inside an array');
+    assert.equal(checkShortFormat('json_object_v1', '```json\n{"p1":"a"}\n```').ok, true, 'a json fence is allowed');
+    assert.equal(isShapedPass({ ok: true, format: 'verdict_line_v1' }), true);
+    assert.equal(isShapedPass({ ok: false, format: 'verdict_line_v1' }), false, 'a failed shape is not a pass');
+    assert.equal(isShapedPass({ ok: true, format: 'decision_json_v1' }), false, 'known-answer has its own exemption');
 
     // The gate event's "chars" signal follows the declared shape, as it already did for known-answer JSON.
     const evt = buildFastPathResult(VERDICT, { ok: true, format: 'verdict_line_v1' });
