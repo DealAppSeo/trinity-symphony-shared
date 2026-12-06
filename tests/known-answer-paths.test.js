@@ -194,11 +194,14 @@ async function run() {
   const planTask = (id) => ({ id, title: "Conductor A/B: propose this round's assignments", description: 'FREE AGENTS: ...', success_criteria: 'ONE JSON object and nothing else.', task_type: 'analysis', metadata: { conductor: true, ab: 'shadow-conductor-v1' } });
   const makeTask = (id) => ({ id, title: 'Conductor: p1', description: 'Write ...', success_criteria: 'x', task_type: 'analysis', metadata: { conductor: true, packet: 'p1' } });
   const PLAN = '{"p1":"trinity-apm","p2":"trinity-gcm"}';
-  const SHORT = { SUBSTANCE_SHORT_FORMAT: 'on' };
   const runs = { legacy, contract };
   let n = 100;
   for (const pathName of ['legacy', 'contract']) {
-    const go = async (output, task, env = SHORT) => { Object.assign(process.env, env); return runs[pathName]({ output }, task); };
+    // test() starts every case from ORIG.env; the flag is still set or removed here explicitly (Codex on #134).
+    const go = async (output, task, on = true) => {
+      if (on) process.env.SUBSTANCE_SHORT_FORMAT = 'on'; else delete process.env.SUBSTANCE_SHORT_FORMAT;
+      return runs[pathName]({ output }, task);
+    };
     const done = (db, id, reply) => {
       const w = last(db, id);
       assert.equal(w.status, 'done', `${w.status}: ${w.result}`);
@@ -230,8 +233,10 @@ async function run() {
       assert.notEqual(last(db, id).status, 'done');
     });
     await test(`${pathName}, flag off: the short check is not done (unchanged)`, async () => {
-      const id = n++; const db = await go('Quote 1: FOUND\nVERDICT: PASS', checkTask(id), {});
+      const id = n++; const db = await go('Quote 1: FOUND\nVERDICT: PASS', checkTask(id), false);
+      assert.equal(process.env.SUBSTANCE_SHORT_FORMAT, undefined);
       assert.notEqual(last(db, id).status, 'done');
+      const on = n++; assert.equal(last(await go('Quote 1: FOUND\nVERDICT: PASS', checkTask(on)), on).status, 'done', 'the same reply with the flag on');
     });
   }
 

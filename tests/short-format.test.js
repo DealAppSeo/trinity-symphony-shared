@@ -53,6 +53,9 @@ const VERDICT = 'Quote 1: FOUND. Quote 2: FOUND.\nVERDICT: PASS';
     // Codex on #134: a verdict is a line of its own, and a plan is the whole reply.
     assert.equal(checkShortFormat('verdict_line_v1', 'No VERDICT: PASS was found').ok, false, 'prose that mentions a verdict');
     assert.equal(checkShortFormat('verdict_line_v1', 'Quote 1: FOUND\n> **VERDICT: PASS**').ok, true, 'markdown around the line');
+    assert.equal(checkShortFormat('verdict_line_v1', 'VERDICT: PASS was not established').ok, false, 'a sentence that negates it');
+    for (const ok of ['VERDICT: FAIL (quote 2 not found)', 'VERDICT: PASS — all quotes found', 'VERDICT: PASS. All found.', '**VERDICT:** FAIL', 'VERDICT: FAIL\r\n'])
+      assert.equal(checkShortFormat('verdict_line_v1', ok).ok, true, ok);
     assert.equal(checkShortFormat('json_object_v1', 'Plan: {"p1":"a"} thanks').ok, false, 'object inside prose');
     assert.equal(checkShortFormat('json_object_v1', '[{"p1":"a"}]').ok, false, 'object inside an array');
     assert.equal(checkShortFormat('json_object_v1', '```json\n{"p1":"a"}\n```').ok, true, 'a json fence is allowed');
