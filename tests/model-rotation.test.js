@@ -198,6 +198,10 @@ async function run() {
     for (const bad of [undefined, null, 'gpt-oss', [], [7, null, 'x', ' ', 'y'.repeat(41)]]) {
       assert.deepEqual(names(gate.orderProviders([...NEMO], { avoidModels: bad, env: {} })), ['groq', 'cerebras', 'openrouter', 'nvidia'], String(bad));
     }
+    // the direct OpenAI slot serves gpt-4o, which names neither gpt-oss nor openai: the provider key fences it (Codex on #136)
+    const OAI = [{ provider: 'openai', model: 'gpt-4o' }, ...NEMO];
+    assert.deepEqual(names(gate.orderProviders(OAI, { avoidModels: ['gpt-oss', 'openai'], env: {}, allowPaid: true })), ['openrouter', 'nvidia']);
+    assert.ok(names(gate.orderProviders(OAI, { avoidModels: ['nemotron', 'nvidia'], env: {}, allowPaid: true })).includes('openai'), 'control: an nvidia fence leaves openai open');
     assert.deepEqual(gate.normAvoid([' GPT-OSS ', 'openai', 7, 'x', ...'abcdefghijkl'.split('').map((c) => c + c)]).length, 10, 'at most 10');
   });
 

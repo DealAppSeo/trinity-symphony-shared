@@ -196,8 +196,12 @@ async function run() {
       await runPath(c.a, { ...plainTask(25), metadata: { avoid_models: 'gpt-oss' } });
       assert.deepEqual(c.llmCalls[0].opts, {});
       const d = agent({ output: 'x'.repeat(600) });
-      await runPath(d.a, { ...plainTask(26), metadata: '{"avoid_models": ["gpt-oss"' }); // unreadable JSON (Grok on #136)
-      assert.deepEqual(d.llmCalls[0].opts, {}, 'unreadable metadata: no fence, the old path');
+      await runPath(d.a, { ...plainTask(26), metadata: '{"avoid_models": ["gpt-oss"' }).catch(() => {}); // unreadable JSON (Grok, Codex on #136)
+      assert.equal(d.llmCalls.length, 0, 'an unreadable fence fails closed: no model call');
+      assert.notEqual((last(d.db, 26) || {}).status, 'done');
+      const g = agent({ output: 'x'.repeat(600) });
+      await runPath(g.a, { ...plainTask(27), metadata: 'not json' });
+      assert.deepEqual(g.llmCalls[0].opts, {}, 'unreadable metadata that names no fence: the old path');
     });
   }
 
