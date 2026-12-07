@@ -187,7 +187,60 @@ async function run() {
     });
   }
 
-  ORIG.log(`known-answer-paths.test.js: ${passed}/13 passed`);
+  // ── conductor short replies (SUBSTANCE_SHORT_FORMAT=on, lib/short-format.js) through the same two paths ──
+  // Codex on #134: a reply that passes the gate on its shape must not then be escalated or called confused by
+  // evaluateResult's length score, and must not be stopped by the artifact floors before the gate sees it.
+  const checkTask = (id) => ({ id, title: `Conductor check: row ${id}`, description: 'Check each quote against the text ...', success_criteria: 'FOUND or NOT FOUND per quote, then one VERDICT line.', task_type: 'analysis', metadata: { conductor: true, check_of: 440000 + id } });
+  const planTask = (id) => ({ id, title: "Conductor A/B: propose this round's assignments", description: 'FREE AGENTS: ...', success_criteria: 'ONE JSON object and nothing else.', task_type: 'analysis', metadata: { conductor: true, ab: 'shadow-conductor-v1' } });
+  const makeTask = (id) => ({ id, title: 'Conductor: p1', description: 'Write ...', success_criteria: 'x', task_type: 'analysis', metadata: { conductor: true, packet: 'p1' } });
+  const PLAN = '{"p1":"trinity-apm","p2":"trinity-gcm"}';
+  const runs = { legacy, contract };
+  let n = 100;
+  for (const pathName of ['legacy', 'contract']) {
+    // test() starts every case from ORIG.env; the flag is still set or removed here explicitly (Codex on #134).
+    const go = async (output, task, on = true) => {
+      if (on) process.env.SUBSTANCE_SHORT_FORMAT = 'on'; else delete process.env.SUBSTANCE_SHORT_FORMAT;
+      return runs[pathName]({ output }, task);
+    };
+    const done = (db, id, reply) => {
+      const w = last(db, id);
+      assert.equal(w.status, 'done', `${w.status}: ${w.result}`);
+      assert.equal(w.result, reply);
+      assert.ok(!statusWrites(db, id).some((r) => r.status === 'pending_clarification'), 'never escalated');
+      assert.equal(questionArtifacts(db).length, 0, 'no "Question for Architect"');
+    };
+    await test(`${pathName}: a one-line VERDICT check is done once, not escalated or confused`, async () => {
+      const id = n++; done(await go('VERDICT: PASS', checkTask(id)), id, 'VERDICT: PASS');
+    });
+    await test(`${pathName}: a quote-by-quote check ending in a VERDICT line is done`, async () => {
+      const id = n++; const r = 'Quote 1: FOUND\nQuote 2: NOT FOUND\n**VERDICT: FAIL**'; done(await go(r, checkTask(id)), id, r);
+    });
+    await test(`${pathName}: a JSON plan is done`, async () => {
+      const id = n++; done(await go(PLAN, planTask(id)), id, PLAN);
+    });
+    await test(`${pathName}: prose that mentions a verdict is not one (shadow_reject)`, async () => {
+      const id = n++; const db = await go('No VERDICT: PASS was found in the text.', checkTask(id));
+      assert.equal(last(db, id).status, 'shadow_reject');
+      assert.equal(last(db, id).metadata.substance_gate_reasoning, 'answer_format_invalid: no VERDICT line');
+    });
+    await test(`${pathName}: a plan object inside prose is not a plan (shadow_reject)`, async () => {
+      const id = n++; const db = await go(`Here is my plan: ${PLAN} hope that helps`, planTask(id));
+      assert.equal(last(db, id).status, 'shadow_reject');
+      assert.equal(last(db, id).metadata.substance_gate_reasoning, 'answer_format_invalid: no JSON object');
+    });
+    await test(`${pathName}: a short conductor make still needs substance`, async () => {
+      const id = n++; const db = await go('NOT IN TEXT', makeTask(id));
+      assert.notEqual(last(db, id).status, 'done');
+    });
+    await test(`${pathName}, flag off: the short check is not done (unchanged)`, async () => {
+      const id = n++; const db = await go('Quote 1: FOUND\nVERDICT: PASS', checkTask(id), false);
+      assert.equal(process.env.SUBSTANCE_SHORT_FORMAT, undefined);
+      assert.notEqual(last(db, id).status, 'done');
+      const on = n++; assert.equal(last(await go('Quote 1: FOUND\nVERDICT: PASS', checkTask(on)), on).status, 'done', 'the same reply with the flag on');
+    });
+  }
+
+  ORIG.log(`known-answer-paths.test.js: ${passed}/27 passed`);
 }
 
 run().catch((e) => { console.log = ORIG.log; ORIG.log(e); process.exit(1); });

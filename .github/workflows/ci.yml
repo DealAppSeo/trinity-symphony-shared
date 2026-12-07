@@ -44,6 +44,7 @@ jobs:
           node -c lib/artifactGuard.js
           node -c lib/substance-gate-client.js
           node -c lib/declared-not-checked.js
+          node -c lib/short-format.js
           node -c lib/t12-lessons.js
           node -c lib/handoff-record.js
           node -c lib/delivery-contract.js
@@ -95,6 +96,9 @@ jobs:
           # A declared NOT_CHECKED ("can_query": false, with a reason and no number) is not a substance
           # failure: off = unchanged, shadow = tagged, on = status not_checked with no gate event and no HITL.
           node tests/declared-not-checked.test.js
+          # SUBSTANCE_SHORT_FORMAT: a conductor check (VERDICT line) or A/B plan (JSON object) is judged on its shape,
+          # not the 200-character floor; off = unchanged (2026-12-04: 441 of 620 shadow_rejects were output_too_short).
+          node tests/short-format.test.js
           # One escalation per task: a second low-certainty answer finishes not_checked (task 438797: 12 claims, 12 answers).
           node tests/low-certainty-once.test.js
           # Contract path: a substantive text reply is saved as its artifact (tasks 438774, 438811: a correct reply failed artifact_missing).

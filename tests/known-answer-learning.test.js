@@ -94,10 +94,10 @@ assert.equal(modelWrites.length, providerWrites.length, 'every write of provider
 // escalated every reply (released the claim; task 435592 was answered by six agents), and the
 // contract path would mark it confused. Known-answer replies skip that check on both paths.
 const legacy = src.slice(src.indexOf('[PHASE 10] UNCERTAINTY AS OPPORTUNITY'), src.indexOf('[PHASE 10] UNCERTAINTY AS OPPORTUNITY') + 900);
-assert.match(legacy, /const knownAnswer = casePool\.isKnownAnswerTask\(task\);/);
+assert.match(legacy, /const knownAnswer = casePool\.isKnownAnswerTask\(task\) \|\| isShapedPass\(substanceGate\);/); // + conductor short replies (short-format.js)
 assert.match(legacy, /const lowBelief = !knownAnswer && evaluation\.score < 40;/);
 assert.match(legacy, /const explicitEscalate = !knownAnswer && \(/);
-assert.match(src, /if \(evaluation\.score < 40 && !casePool\.isKnownAnswerTask\(task\)\) \{\s*return await this\.recordConfused\(task, 'low_confidence_score'/);
+assert.match(src, /if \(evaluation\.score < 40 && !casePool\.isKnownAnswerTask\(task\) && !isShapedPass\(substanceGate\)\) \{\s*return await this\.recordConfused\(task, 'low_confidence_score'/);
 assert.equal((src.match(/evaluation\.score < 40/g) || []).length, 2, 'no other unguarded score check');
 
 // mel's model put the JSON in save_artifact and ended with an empty message: the saved reply counts
@@ -112,7 +112,7 @@ const nextLines = src.split('const result = await this.callLLM(context, { ...(an
   .map((after) => after.split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('//')));
 assert.deepEqual(nextLines, Array(2).fill('result.output = await this._knownAnswerReply(task, result.output);'));
 const kar = src.slice(src.indexOf('async _knownAnswerReply('), src.indexOf('async evaluateResult('));
-assert.match(kar, /if \(!casePool\.isKnownAnswerTask\(task\)\) return output;/, 'other tasks are untouched');
+assert.match(kar, /if \(!casePool\.isKnownAnswerTask\(task\)\) \{[\s\S]*?if \(shortFormatOf\(task\) && !this\.lastArtifactId[\s\S]*?\}\s*return output;\s*\}/, 'other tasks: the reply is unchanged (a conductor short reply is only saved, short-format.js)');
 assert.match(kar, /select\('content, task_id'\)[\s\S]*if \(data && String\(data\.task_id\) === String\(task\.id\)\) reply = /, "only this task's own artifact (Grok on #99)");
 assert.match(kar, /if \(!this\.lastArtifactId && String\(reply \|\| ''\)\.trim\(\)\) \{\s*await this\.saveArtifact\(task\.id, reply, 'data'/, 'no artifact saved: the reply is saved as one');
 // behaviour of all of this through the real task paths: tests/known-answer-paths.test.js
