@@ -56,6 +56,11 @@ const VERDICT = 'Quote 1: FOUND. Quote 2: FOUND.\nVERDICT: PASS';
     assert.equal(checkShortFormat('verdict_line_v1', 'VERDICT: PASS was not established').ok, false, 'a sentence that negates it');
     for (const ok of ['VERDICT: FAIL (quote 2 not found)', 'VERDICT: PASS — all quotes found', 'VERDICT: PASS. All found.', '**VERDICT:** FAIL', 'VERDICT: FAIL\r\n'])
       assert.equal(checkShortFormat('verdict_line_v1', ok).ok, true, ok);
+    // 2026-12-08: the forms 29 of 172 discarded conductor checks used. Still a line of its own, never prose.
+    for (const ok of ['**VERDICT**: FAIL (quote 4 not exact)', 'Quote 1: FOUND\n**Verdict**: PASS – all found', '### VERDICT\n**FAIL** – question 3', '**VERDICT**\nPASS (every quote FOUND)'])
+      assert.equal(checkShortFormat('verdict_line_v1', ok).ok, true, ok);
+    for (const no of ['Every verdict is VERIFIED, NOT CHECKED, or BLOCKED', 'It blocks every verdict: the whole text comes back NOT_CHECKED', 'The final verdict is **FAIL**.', '### VERDICT\nThe answer mostly holds up.'])
+      assert.equal(checkShortFormat('verdict_line_v1', no).ok, false, no);
     assert.equal(checkShortFormat('json_object_v1', 'Plan: {"p1":"a"} thanks').ok, false, 'object inside prose');
     assert.equal(checkShortFormat('json_object_v1', '[{"p1":"a"}]').ok, false, 'object inside an array');
     assert.equal(checkShortFormat('json_object_v1', '```json\n{"p1":"a"}\n```').ok, true, 'a json fence is allowed');
