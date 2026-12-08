@@ -185,6 +185,24 @@ async function run() {
       assert.ok(llmCalls[0].prompt.includes("'save_artifact'"));
       assert.ok(!llmCalls[0].prompt.includes(cp.REPLY_RULE));
     });
+    await test(`${pathName}: a check's model fence (metadata.avoid_models) reaches the model call, cleaned; a malformed one sends none`, async () => {
+      const { a, llmCalls } = agent({ output: 'x'.repeat(600) });
+      await runPath(a, { ...plainTask(23), metadata: { conductor: true, check_of: 1, avoid_models: [' GPT-OSS ', 'openai', 7, 'x'] } });
+      assert.deepEqual(llmCalls[0].opts, { avoidModels: ['gpt-oss', 'openai'] }); // what the call does with it: model-rotation.test.js
+      const b = agent({ output: 'x'.repeat(600) });
+      await runPath(b.a, { ...plainTask(24), metadata: JSON.stringify({ avoid_models: ['gpt-oss'] }) });
+      assert.deepEqual(b.llmCalls[0].opts, { avoidModels: ['gpt-oss'] }, 'metadata as a JSON string');
+      const c = agent({ output: 'x'.repeat(600) });
+      await runPath(c.a, { ...plainTask(25), metadata: { avoid_models: 'gpt-oss' } });
+      assert.deepEqual(c.llmCalls[0].opts, {});
+      const d = agent({ output: 'x'.repeat(600) });
+      await runPath(d.a, { ...plainTask(26), metadata: '{"avoid_models": ["gpt-oss"' }).catch(() => {}); // unreadable JSON (Grok, Codex on #136)
+      assert.equal(d.llmCalls.length, 0, 'an unreadable fence fails closed: no model call');
+      assert.notEqual((last(d.db, 26) || {}).status, 'done');
+      const g = agent({ output: 'x'.repeat(600) });
+      await runPath(g.a, { ...plainTask(27), metadata: 'not json' });
+      assert.deepEqual(g.llmCalls[0].opts, {}, 'unreadable metadata that names no fence: the old path');
+    });
   }
 
   // ── conductor short replies (SUBSTANCE_SHORT_FORMAT=on, lib/short-format.js) through the same two paths ──
@@ -240,7 +258,7 @@ async function run() {
     });
   }
 
-  ORIG.log(`known-answer-paths.test.js: ${passed}/27 passed`);
+  ORIG.log(`known-answer-paths.test.js: ${passed}/29 passed`);
 }
 
 run().catch((e) => { console.log = ORIG.log; ORIG.log(e); process.exit(1); });

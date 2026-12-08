@@ -188,7 +188,59 @@ async function run() {
     assert.equal(await firstHost({ tools: false, judge: true }), 'integrate.api.nvidia.com');
   });
 
-  ORIG.log(`model-rotation.test.js: ${passed}/13 passed`);
+  // ── Model fence: a conductor check must not answer on the maker's family (2026-12-07 18:09 UTC: 4 of 5 checks
+  // answered on gpt-oss, the maker's family, and were discarded). The task's metadata.avoid_models reaches callLLM as
+  // options.avoidModels (known-answer-paths.test.js). ──
+  await test('gate: avoidModels drops matching slots and slots with no model name; a missing or malformed fence changes nothing', async () => {
+    const slots = () => [...NEMO, { provider: 'deepseek', model: '' }];
+    assert.deepEqual(names(gate.orderProviders(slots(), { avoidModels: ['GPT-OSS ', 'openai'], env: {}, allowPaid: true })), ['openrouter', 'nvidia']);
+    assert.deepEqual(names(gate.orderProviders(slots(), { avoidModels: ['nemotron', 'nvidia'], env: {} })), ['groq', 'cerebras']);
+    for (const bad of [undefined, null, 'gpt-oss', [], [7, null, 'x', ' ', 'y'.repeat(41)]]) {
+      assert.deepEqual(names(gate.orderProviders([...NEMO], { avoidModels: bad, env: {} })), ['groq', 'cerebras', 'openrouter', 'nvidia'], String(bad));
+    }
+    // the direct OpenAI slot serves gpt-4o, which names neither gpt-oss nor openai: the provider key fences it (Codex on #136)
+    const OAI = [{ provider: 'openai', model: 'gpt-4o' }, ...NEMO];
+    assert.deepEqual(names(gate.orderProviders(OAI, { avoidModels: ['gpt-oss', 'openai'], env: {}, allowPaid: true })), ['openrouter', 'nvidia']);
+    assert.ok(names(gate.orderProviders(OAI, { avoidModels: ['nemotron', 'nvidia'], env: {}, allowPaid: true })).includes('openai'), 'control: an nvidia fence leaves openai open');
+    assert.deepEqual(gate.normAvoid([' GPT-OSS ', 'openai', 7, 'x', ...'abcdefghijkl'.split('').map((c) => c + c)]).length, 10, 'at most 10');
+  });
+
+  await test('real callLLM: a fenced call skips the gateway and goes only to a provider outside the fence; unfenced is unchanged', async () => {
+    const hostsFor = async (opts) => {
+      const hosts = [];
+      global.fetch = async (u) => { hosts.push(new URL(u).host); return ok('m'); };
+      await agent('trinity-orch', ['groq', 'openrouter', 'nvidia']).callLLM('q', opts);
+      return hosts;
+    };
+    Object.assign(process.env, { LLM_GATEWAY_FIRST: 'true', LITELLM_URL: 'http://gw.test', LITELLM_MASTER_KEY: 'test-not-a-key' });
+    assert.deepEqual(await hostsFor({}), ['gw.test'], 'control: the gateway answers an ordinary call');
+    assert.deepEqual(await hostsFor({ avoidModels: ['gpt-oss', 'openai'] }), ['openrouter.ai'], 'groq (openai/gpt-oss-20b) is fenced off; gateway skipped');
+    assert.deepEqual(await hostsFor({ avoidModels: ['x/y', 'gpt-oss'] }), ['integrate.api.nvidia.com']);
+  });
+
+  await test('fenced failover stays inside the fence: when the allowed provider fails, the call fails rather than reach the maker\'s family', async () => {
+    const hosts = [];
+    global.fetch = async (u) => { const h = new URL(u).host; hosts.push(h); return h === 'api.groq.com' ? ok('openai/gpt-oss-20b') : { ok: false, status: 500, text: async () => 'down', headers: { get: () => null }, json: async () => ({}) }; };
+    await assert.rejects(agent('trinity-orch', ['groq', 'nvidia']).callLLM('q', { avoidModels: ['gpt-oss'] }), /All LLMs failed/);
+    assert.deepEqual(hosts, ['integrate.api.nvidia.com']);
+    hosts.length = 0;
+    await assert.rejects(agent('trinity-orch', ['groq']).callLLM('q', { avoidModels: ['gpt-oss'] }), /MODEL_FENCE: no eligible provider outside gpt-oss/);
+    assert.deepEqual(hosts, [], 'nothing outside the fence: no call at all');
+  });
+
+  await test('engine proxy: a fenced call skips it too (it picks its own vendor)', async () => {
+    Object.assign(process.env, { SEAN_PAID_LOOP: 'loop3', ENGINE_LLM_PROXY: 'true', REPID_API_URL: 'https://engine.invalid', REPID_API_KEY: 'test-not-a-key' });
+    const firstHost = async (opts) => {
+      const hosts = [];
+      global.fetch = async (u) => { hosts.push(new URL(u).host); return ok('m'); };
+      await agent('trinity-orch', ['groq', 'openrouter', 'nvidia']).callLLM('q', opts).catch(() => {});
+      return hosts[0];
+    };
+    assert.equal(await firstHost({}), 'engine.invalid', 'control: the proxy is live in this setup');
+    assert.equal(await firstHost({ avoidModels: ['gpt-oss', 'x/y'] }), 'integrate.api.nvidia.com');
+  });
+
+  ORIG.log(`model-rotation.test.js: ${passed}/17 passed`);
 }
 
 run().catch((e) => { console.log = ORIG.log; ORIG.log(e); process.exit(1); });
