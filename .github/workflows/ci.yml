@@ -46,6 +46,7 @@ jobs:
           node -c lib/declared-not-checked.js
           node -c lib/short-format.js
           node -c lib/t12-lessons.js
+          node -c lib/agents-md.js
           node -c lib/handoff-record.js
           node -c lib/delivery-contract.js
           if [ -f lib/getNextTask.js ]; then node -c lib/getNextTask.js; fi
@@ -93,6 +94,8 @@ jobs:
           # from main (all task paths, all provider shapes); ab/all => the lessons go first as a system
           # message (anthropic: top-level system; gemini/engine: folded in front) and the arm is recorded.
           node tests/t12-lessons.test.js
+          # AGENTS_MD_MODE: off (default) passes the lessons result through unchanged; ab/all send AGENTS.md first.
+          node tests/agents-md.test.js
           # A declared NOT_CHECKED ("can_query": false, with a reason and no number) is not a substance
           # failure: off = unchanged, shadow = tagged, on = status not_checked with no gate event and no HITL.
           node tests/declared-not-checked.test.js
