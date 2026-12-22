@@ -35,13 +35,14 @@ assert.equal(isQuotaExhaustedError('timeout'), false);
 const midnight = nextUtcMidnight(new Date(Date.UTC(2026, 8, 10, 15, 0, 0)));
 assert.equal(midnight.toISOString(), '2026-09-11T00:00:00.000Z');
 
-assert.deepEqual([...FREE_TRY_ORDER], ['groq', 'cerebras', 'zai', 'openrouter', 'nvidia']);
+assert.deepEqual([...FREE_TRY_ORDER], ['groq', 'cerebras', 'openrouter', 'nvidia']);
 
-// zai is a live free-trio member (groq/openai + zai/glm + cerebras/qwen) and MUST be
-// eligible on the direct path with allowPaid=false. It was absent from FREE_TRY_ORDER
-// until 2026-12-22, so isFreeSlot() rejected it and the direct fallback could not use
-// it even while it was answering — it ran only via the engine proxy.
-assert.equal(isFreeSlot({ provider: 'zai', model: 'glm-4-flash' }, false), true);
+// Every name in the list must have a PROVIDERS entry in the agent, or it can never be
+// offered, never be marked exhausted, and allFreeExhausted() can never become true.
+// `zai` was added here on 2026-12-22 and reverted the same day for that reason: its
+// traffic all goes through the engine proxy, whose adapter is in repid-engine, and this
+// repo has no zai route. Keep this assertion honest about which names are real.
+assert.equal(isFreeSlot({ provider: 'zai', model: 'glm-4-flash' }, false), false);
 
 const roster = [
   { provider: 'openai', model: 'gpt-4o' },
@@ -144,7 +145,7 @@ console.log('free-tier-gate.test.js: PASS');
   const why = g.noEligibleReason(offered, { allowPaid: false });
   assert.match(why, /offered=2/);
   assert.match(why, /exhausted=\[groq,cerebras\]/);
-  assert.match(why, /never_offered=\[zai,openrouter,nvidia\]/);
+  assert.match(why, /never_offered=\[openrouter,nvidia\]/);
   assert.match(why, /allow_paid=false/);
 
   // A paid-only candidate is reported as not_free_tier, never folded into exhausted:
