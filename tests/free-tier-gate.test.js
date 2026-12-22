@@ -35,14 +35,14 @@ assert.equal(isQuotaExhaustedError('timeout'), false);
 const midnight = nextUtcMidnight(new Date(Date.UTC(2026, 8, 10, 15, 0, 0)));
 assert.equal(midnight.toISOString(), '2026-09-11T00:00:00.000Z');
 
-assert.deepEqual([...FREE_TRY_ORDER], ['groq', 'cerebras', 'openrouter', 'nvidia']);
+assert.deepEqual([...FREE_TRY_ORDER], ['groq', 'cerebras', 'zai', 'openrouter', 'nvidia']);
 
-// Every name in the list must have a PROVIDERS entry in the agent, or it can never be
-// offered, never be marked exhausted, and allFreeExhausted() can never become true.
-// `zai` was added here on 2026-12-22 and reverted the same day for that reason: its
-// traffic all goes through the engine proxy, whose adapter is in repid-engine, and this
-// repo has no zai route. Keep this assertion honest about which names are real.
-assert.equal(isFreeSlot({ provider: 'zai', model: 'glm-4-flash' }, false), false);
+// `zai` is listed again now that the agent has a real PROVIDERS entry for it (added in the
+// same change). It was listed without one on 2026-12-22 and reverted the same day in #143,
+// because a listed name with no route can never be offered or marked. That class of mistake
+// can no longer wedge the gate — allFreeExhausted() asks only about the offered roster — but
+// the route still has to exist for the direct path to use it, which is what this pins.
+assert.equal(isFreeSlot({ provider: 'zai', model: 'glm-4.5-flash' }, false), true);
 
 const roster = [
   { provider: 'openai', model: 'gpt-4o' },
@@ -145,7 +145,26 @@ console.log('free-tier-gate.test.js: PASS');
   const why = g.noEligibleReason(offered, { allowPaid: false });
   assert.match(why, /offered=2/);
   assert.match(why, /exhausted=\[groq,cerebras\]/);
-  assert.match(why, /never_offered=\[openrouter,nvidia\]/);
+  assert.match(why, /never_offered=\[zai,openrouter,nvidia\]/);
+
+  // THE TRAP, CLOSED. Asked about the whole list, this stays false forever, because
+  // zai/openrouter/nvidia were never offered and so can never be marked — that is why
+  // 119 tasks on 2026-12-19/20 fell through to a message claiming every provider failed.
+  assert.equal(g.allFreeExhausted(new Date()), false, 'whole-list question: still wedged');
+  // Asked about the roster this agent can actually take, it answers correctly.
+  assert.equal(
+    g.allFreeExhausted(new Date(), offered.map((p) => p.provider)), true,
+    'offered-roster question: groq and cerebras really are spent',
+  );
+  // A roster with an unspent route is not exhausted.
+  assert.equal(
+    g.allFreeExhausted(new Date(), ['groq', 'cerebras', 'zai']), false,
+    'zai offered and unmarked -> not exhausted',
+  );
+  // No free route configured at all is NOT "all spent": it must fall through to
+  // NO_ELIGIBLE_PROVIDER, which names that state, rather than claiming exhaustion.
+  assert.equal(g.allFreeExhausted(new Date(), []), false, 'empty roster is not exhaustion');
+  assert.equal(g.allFreeExhausted(new Date(), ['openai']), false, 'no free name offered');
   assert.match(why, /allow_paid=false/);
 
   // A paid-only candidate is reported as not_free_tier, never folded into exhausted:
