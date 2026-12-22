@@ -37,6 +37,13 @@ assert.equal(midnight.toISOString(), '2026-09-11T00:00:00.000Z');
 
 assert.deepEqual([...FREE_TRY_ORDER], ['groq', 'cerebras', 'openrouter', 'nvidia']);
 
+// Every name in the list must have a PROVIDERS entry in the agent, or it can never be
+// offered, never be marked exhausted, and allFreeExhausted() can never become true.
+// `zai` was added here on 2026-12-22 and reverted the same day for that reason: its
+// traffic all goes through the engine proxy, whose adapter is in repid-engine, and this
+// repo has no zai route. Keep this assertion honest about which names are real.
+assert.equal(isFreeSlot({ provider: 'zai', model: 'glm-4-flash' }, false), false);
+
 const roster = [
   { provider: 'openai', model: 'gpt-4o' },
   { provider: 'openrouter', model: 'deepseek/deepseek-chat' },
@@ -77,11 +84,12 @@ const afterReset = orderProviders(roster, {
 });
 assert.ok(afterReset.some((p) => p.provider === 'groq'));
 
+// Iterate the list rather than naming its members: allFreeExhausted() means "every
+// FREE_TRY_ORDER name", so hardcoding them makes this assertion fail the moment a
+// provider is added (as it did when zai was added on 2026-12-22). That coupling is
+// the point — the list is load-bearing for allFreeExhausted, not just for ordering.
 resetExhaustion();
-markExhausted('groq', new Date());
-markExhausted('cerebras', new Date());
-markExhausted('openrouter', new Date());
-markExhausted('nvidia', new Date());
+for (const p of FREE_TRY_ORDER) markExhausted(p, new Date());
 assert.equal(allFreeExhausted(new Date()), true);
 
 console.log('free-tier-gate.test.js: PASS');
@@ -107,4 +115,46 @@ console.log('free-tier-gate.test.js: PASS');
   assert.equal(g.exhaustedUntilOf('groq').toISOString(), MID, 'a minute limit never shortens a daily one');
   g.resetExhaustion();
   console.log('free-tier-gate.test.js: minute-vs-day PASS');
+}
+
+// ── REGRESSION: an empty pool is NOT "All LLMs failed" (2026-12-19/20) ────────────
+// 119 tasks were written "Failure 3/3: All LLMs failed" while cerebras returned 72
+// successes in the same 13-hour window. Cause: only an OFFERED provider can be marked
+// exhausted, so FREE_TRY_ORDER names that are never offered keep allFreeExhausted()
+// false forever, and callLLM fell through to a message claiming every provider was
+// tried — on a branch that runs before the try loop and calls nothing.
+{
+  const g = require('../lib/free-tier-gate');
+  g.resetExhaustion();
+  const offered = [
+    { provider: 'groq', model: 'llama-3.3-70b-versatile' },
+    { provider: 'cerebras', model: 'llama3.1-70b' },
+  ];
+  g.markExhausted('groq', new Date());
+  g.markExhausted('cerebras', new Date());
+
+  assert.deepEqual(
+    g.orderProviders(offered, { allowPaid: false }), [],
+    'every offered provider exhausted -> empty pool',
+  );
+  assert.equal(
+    g.allFreeExhausted(new Date()), false,
+    'never-offered providers keep allFreeExhausted false: this is the trap the message hid',
+  );
+
+  const why = g.noEligibleReason(offered, { allowPaid: false });
+  assert.match(why, /offered=2/);
+  assert.match(why, /exhausted=\[groq,cerebras\]/);
+  assert.match(why, /never_offered=\[openrouter,nvidia\]/);
+  assert.match(why, /allow_paid=false/);
+
+  // A paid-only candidate is reported as not_free_tier, never folded into exhausted:
+  // "we would not call it" and "we called it until it ran out" are different outcomes.
+  g.resetExhaustion();
+  const paid = g.noEligibleReason([{ provider: 'openai', model: 'gpt-4o' }], { allowPaid: false });
+  assert.match(paid, /not_free_tier=\[openai\]/);
+  assert.match(paid, /exhausted=\[\]/);
+
+  g.resetExhaustion();
+  console.log('free-tier-gate.test.js: empty-pool-reason PASS');
 }

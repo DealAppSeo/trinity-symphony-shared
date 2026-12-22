@@ -175,10 +175,16 @@ async function run() {
     const urls = [];
     global.fetch = async (u) => { urls.push(u); return fail(429, 'insufficient_quota'); };
     const a = agent(['groq', 'cerebras', 'openai']);
+    // The two calls are DIFFERENT failures and are pinned separately. The first
+    // attempts every free route and they all 429, so "All LLMs failed" is true of it.
+    // The second finds the pool already empty (both are now marked exhausted) and
+    // calls nothing — so it must NOT say they failed. Both regexes matched the same
+    // two strings until 2026-12-22, which is how 119 tasks came to be recorded as
+    // "All LLMs failed" on a path that contacted no provider.
     await assert.rejects(a.callLLM('q', { tools: false }), /All LLMs failed|FREE_EXHAUSTED/);
     const before = urls.length;
     assert.ok(before > 0);
-    await assert.rejects(a.callLLM('q', { tools: false }), /All LLMs failed|FREE_EXHAUSTED/);
+    await assert.rejects(a.callLLM('q', { tools: false }), /NO_ELIGIBLE_PROVIDER|FREE_EXHAUSTED/);
     assert.equal(urls.length, before, 'an exhausted provider is not asked again');
     assert.ok(!urls.some((u) => PAID_HOSTS.test(u)), urls.join());
   });
