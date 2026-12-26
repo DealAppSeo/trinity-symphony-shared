@@ -111,13 +111,19 @@ async function run() {
     assert.equal(none.verdict, 'NOT_CHECKED'); assert.match(none.reason, /no source text/);
     assert.equal(quoteGateVerdict(GOOD.replace(/"/g, ''), quoting(15)).verdict, 'NOT_CHECKED', 'no quotes at all is not a pass');
     assert.equal(quoteGateVerdict(undefined, quoting(16)).verdict, 'FAILED');
-    assert.deepEqual(quoteGateVerdict(GOOD, { get description() { throw new Error('boom'); }, metadata: quoting(17).metadata }), { verdict: 'NOT_CHECKED', rule: 'quotes/2', quotes: 0, exact: 0, bad: 0, reason: 'gate error: boom' });
+    assert.deepEqual(quoteGateVerdict(GOOD, { get description() { throw new Error('boom'); }, metadata: quoting(17).metadata }), { verdict: 'NOT_CHECKED', rule: 'quotes/2', scope: 'quote_evidence_only', quotes: 0, exact: 0, bad: 0, reason: 'gate error: boom' });
     // The word-overlap rule cannot tell these apart; the quote rule can: repeating the task's own words is not a quote of the source.
     assert.equal(quoteGateVerdict(REPEAT_TASK, quoting(18)).verdict, 'FAILED');
   });
+  await test('VERIFIED is quote evidence only: real quotes with a wrong or empty conclusion are still VERIFIED, and carry the scope label', async () => {
+    const wrong = 'Visitors: "Visitors must sign the book before they enter the yard." Conclusion: visitors never need to sign anything and boats need no permit.';
+    const r = quoteGateVerdict(wrong, quoting(20));
+    assert.equal(r.verdict, 'VERIFIED'); assert.equal(r.scope, 'quote_evidence_only');
+  });
   await test('the saved record is small and has no answer text', async () => {
     const r = quoteGateVerdict(GOOD, quoting(19));
-    assert.deepEqual(Object.keys(r).sort(), ['bad', 'exact', 'quotes', 'rule', 'verdict'].sort());
+    assert.deepEqual(Object.keys(r).sort(), ['bad', 'exact', 'quotes', 'rule', 'scope', 'verdict'].sort());
+    assert.equal(r.scope, 'quote_evidence_only', 'every record says it is quote evidence, not overall correctness');
     assert.equal(r.quotes, 3); assert.equal(r.exact, 3); assert.equal(r.bad, 0); assert.match(r.rule, /^quotes\//);
   });
 
