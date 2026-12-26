@@ -6,7 +6,7 @@
  * Run: node tests/quote-gate.test.js
  */
 const assert = require('node:assert/strict');
-const { quoteGateMode, isQuotingJob, sourceOf, quoteGateVerdict } = require('../lib/quote-gate');
+const { quoteGateMode, isQuotingJob, sourceOf, quoteGateVerdict, answerGate } = require('../lib/quote-gate');
 const A = require('../lib/ConstitutionalAgentV4');
 const ORIG = { log: console.log, warn: console.warn, error: console.error, env: { ...process.env } };
 
@@ -111,20 +111,47 @@ async function run() {
     assert.equal(none.verdict, 'NOT_CHECKED'); assert.match(none.reason, /no source text/);
     assert.equal(quoteGateVerdict(GOOD.replace(/"/g, ''), quoting(15)).verdict, 'NOT_CHECKED', 'no quotes at all is not a pass');
     assert.equal(quoteGateVerdict(undefined, quoting(16)).verdict, 'FAILED');
-    assert.deepEqual(quoteGateVerdict(GOOD, { get description() { throw new Error('boom'); }, metadata: quoting(17).metadata }), { verdict: 'NOT_CHECKED', rule: 'quotes/2', scope: 'quote_evidence_only', quotes: 0, exact: 0, bad: 0, reason: 'gate error: boom' });
+    assert.deepEqual(quoteGateVerdict(GOOD, { get description() { throw new Error('boom'); }, metadata: quoting(17).metadata }), { verdict: 'NOT_CHECKED', rule: 'quotes/3', scope: 'quotes only', completeness: 'NOT_CHECKED', quotes: 0, exact: 0, bad: 0, short: 0, reason: 'gate error: boom' });
     // The word-overlap rule cannot tell these apart; the quote rule can: repeating the task's own words is not a quote of the source.
     assert.equal(quoteGateVerdict(REPEAT_TASK, quoting(18)).verdict, 'FAILED');
   });
-  await test('VERIFIED is quote evidence only: real quotes with a wrong or empty conclusion are still VERIFIED, and carry the scope label', async () => {
+  await test('VERIFIED covers the quotes only: real quotes with a wrong conclusion are still VERIFIED, and carry scope quotes only', async () => {
     const wrong = 'Visitors: "Visitors must sign the book before they enter the yard." Conclusion: visitors never need to sign anything and boats need no permit.';
     const r = quoteGateVerdict(wrong, quoting(20));
-    assert.equal(r.verdict, 'VERIFIED'); assert.equal(r.scope, 'quote_evidence_only');
+    assert.equal(r.verdict, 'VERIFIED'); assert.equal(r.scope, 'quotes only'); assert.equal(r.completeness, 'NOT_CHECKED');
   });
-  await test('the saved record is small and has no answer text', async () => {
+  await test('the saved record is small, has no answer text, and says quotes only / completeness NOT_CHECKED', async () => {
     const r = quoteGateVerdict(GOOD, quoting(19));
-    assert.deepEqual(Object.keys(r).sort(), ['bad', 'exact', 'quotes', 'rule', 'scope', 'verdict'].sort());
-    assert.equal(r.scope, 'quote_evidence_only', 'every record says it is quote evidence, not overall correctness');
-    assert.equal(r.quotes, 3); assert.equal(r.exact, 3); assert.equal(r.bad, 0); assert.match(r.rule, /^quotes\//);
+    assert.deepEqual(Object.keys(r).sort(), ['bad', 'completeness', 'exact', 'quotes', 'rule', 'scope', 'short', 'verdict'].sort());
+    assert.equal(r.quotes, 3); assert.equal(r.exact, 3); assert.equal(r.bad, 0); assert.equal(r.short, 0); assert.match(r.rule, /^quotes\//);
+    assert.equal(r.scope, 'quotes only'); assert.equal(r.completeness, 'NOT_CHECKED');
+  });
+  await test('every verdict kind carries scope and completeness; a missing source is NOT_CHECKED even for an empty answer; a throw is NOT_CHECKED', async () => {
+    for (const r of [quoteGateVerdict(GOOD, quoting(21)), quoteGateVerdict(FABRICATED, quoting(22)), quoteGateVerdict('', quoting(23)),
+      quoteGateVerdict(GOOD, { ...quoting(24), description: describe('x', '') }), quoteGateVerdict(GOOD, null),
+      quoteGateVerdict(GOOD, { get description() { throw new Error('boom'); }, metadata: quoting(25).metadata })]) {
+      assert.equal(r.scope, 'quotes only'); assert.equal(r.completeness, 'NOT_CHECKED');
+    }
+    assert.deepEqual([quoteGateVerdict('', { ...quoting(26), description: describe('x', '') }).verdict, quoteGateVerdict('', quoting(27)).verdict], ['NOT_CHECKED', 'FAILED']);
+    assert.equal(quoteGateVerdict(GOOD, null).verdict, 'NOT_CHECKED');
+  });
+
+  // ── brought over from learnloop 0.0.2 test/all.test.mjs (Lane B's regressions and the known limit), same strings ──
+  const D = ' Contact the desk for additional details.';
+  await test('learnloop regression: a short false quote cannot hide beside a real one', async () => {
+    for (const q of ['Returns cost money.', 'Tickets are final.']) assert.equal(answerGate(`"${q}" "Contact the desk for additional details."`, 'Returns are free. Tickets are refundable.' + D).verdict, 'NOT_CHECKED');
+  });
+  await test('learnloop regression: short, two-line and HTML-formatted real quotes are recognised', async () => {
+    assert.equal(answerGate('"Access is free."', 'Access is free.').verdict, 'VERIFIED');
+    assert.equal(answerGate('"All parcels arrive\nwithin seven working days."', 'All parcels arrive within seven working days.').verdict, 'VERIFIED');
+    assert.equal(answerGate('"The library opens every Monday morning."', '<p>The library <b>opens</b> every Monday morning.</p>').verdict, 'VERIFIED');
+  });
+  await test('learnloop known limit: a real quote in a useless answer still passes the quote check, and says completeness was not checked', async () => {
+    const r = answerGate('The ferry leaves after the evening bell. "Contact the desk for additional details."', 'The library opens on Monday.' + D);
+    assert.equal(r.verdict, 'VERIFIED'); assert.equal(r.completeness, 'NOT_CHECKED'); assert.equal(r.scope, 'quotes only');
+    // ...and through the saved record, on a conductor job: real quote, nothing else checked.
+    const rec = quoteGateVerdict('The ferry leaves after the evening bell. "Contact the desk for additional details."', quoting(28, { description: describe('x', 'The library opens on Monday.' + D) }));
+    assert.deepEqual([rec.verdict, rec.scope, rec.completeness], ['VERIFIED', 'quotes only', 'NOT_CHECKED']);
   });
 
   // ── both real paths, each mode ──
