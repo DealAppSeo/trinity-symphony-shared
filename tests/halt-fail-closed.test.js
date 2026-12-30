@@ -27,7 +27,7 @@ const HALTED = async () => [{ emergency_halt: true }];
 const DOWN = async () => { throw new Error('pooler unreachable'); };
 
 let read = RUNNING;
-function use(fn) { read = fn; halt.bustHaltCache(); }
+function use(fn) { read = fn; }
 function fresh(fn) {
   halt.__resetForTests();
   read = fn;
@@ -227,6 +227,81 @@ const failedRows = (writes) => writes.filter((w) => w.table === 'trinity_tasks' 
     fresh(DOWN);
     process.env.EMERGENCY_HALT_MODE = 'off';
     assert.equal(await halt.shouldParkForHalt('t'), false);
+    delete process.env.EMERGENCY_HALT_MODE;
+  });
+
+  console.log('3. found by independent review of the first version');
+
+  await test('a halt set just after a good read parks the next check, with nothing clearing a cache', async () => {
+    fresh(RUNNING);
+    assert.equal(await halt.shouldParkForHalt('t'), false);
+    use(HALTED);
+    assert.equal(await halt.shouldParkForHalt('t'), true);
+  });
+
+  await test('a slow "running" answer that arrives after a newer "halted" one does not let work go on or lift the halt', async () => {
+    fresh(RUNNING);
+    let answerOld;
+    read = () => new Promise((ok) => { answerOld = () => ok([{ emergency_halt: false }]); });
+    const old = halt.assertNotHalted('old').then(() => 'allowed', (e) => e.name);
+    read = HALTED;
+    await assert.rejects(halt.assertNotHalted('new'), { name: 'EmergencyHaltError' });
+    answerOld();
+    assert.equal(await old, 'EmergencyHaltError');
+    read = DOWN;
+    assert.equal((await halt.readHalt()).source, 'error_sticky', 'the old answer must not overwrite the halt');
+    read = RUNNING;
+    assert.equal(await halt.shouldParkForHalt('t'), false, 'control: a read started after the halt was lifted resumes');
+  });
+
+  await test('no model request is sent while halted: first provider, fallback provider, or next turn', async () => {
+    const provider = { envKey: 'GROQ_API_KEY', baseUrl: 'https://example.test', model: 'm' };
+    fresh(HALTED);
+    let sent = 0;
+    global.fetch = async () => { sent++; return reply({ content: 'x' }); };
+    await assert.rejects(agent().a.callProvider(provider, 'p', 'groq'), { name: 'EmergencyHaltError' });
+    assert.equal(sent, 0, 'first request');
+
+    fresh(RUNNING);
+    process.env.CEREBRAS_API_KEY = 'test';
+    const { a } = agent();
+    a.availableProviders = ['groq', 'cerebras'];
+    global.fetch = async () => { sent++; read = HALTED; return { ok: false, status: 500, text: async () => 'down' }; };
+    await assert.rejects(a.callLLM('p'), { name: 'EmergencyHaltError' });
+    assert.equal(sent, 1, 'the fallback provider was called after the halt');
+    delete process.env.CEREBRAS_API_KEY;
+
+    fresh(RUNNING);
+    sent = 0;
+    const unknownTool = { role: 'assistant', content: null, tool_calls: [{ id: 't1', type: 'function', function: { name: 'nope', arguments: '{}' } }] };
+    const b = agent().a;
+    let reads = 0;
+    read = async () => [{ emergency_halt: ++reads > 2 }]; // before the request, before the tool call, then halted
+    global.fetch = async () => { sent++; return reply(unknownTool); };
+    await assert.rejects(b.callProvider(provider, 'p', 'groq'), { name: 'EmergencyHaltError' });
+    assert.equal(sent, 1, 'the next turn was sent after the halt');
+  });
+
+  await test('the engine route is not called while halted', async () => {
+    fresh(HALTED);
+    const proxy = require('../lib/engine-llm-proxy');
+    const gate = require('../lib/free-tier-gate');
+    const orig = [proxy.canUseProxy, proxy.callEngineComplete, gate.allowPaid];
+    let sent = 0;
+    proxy.canUseProxy = () => true; gate.allowPaid = () => true;
+    proxy.callEngineComplete = async () => { sent++; return { output: 'x', provider: 'groq' }; };
+    try { await assert.rejects(agent().a.callLLM('p'), { name: 'EmergencyHaltError' }); } finally {
+      [proxy.canUseProxy, proxy.callEngineComplete, gate.allowPaid] = orig;
+    }
+    assert.equal(sent, 0);
+  });
+
+  await test('the claim statement itself refuses during a halt, unless the operator switched the check off', async () => {
+    fresh(RUNNING);
+    assert.match(A.CLAIM_SQL, /\$7::boolean OR EXISTS \(SELECT 1 FROM trinity_system_config WHERE id = 1 AND emergency_halt IS FALSE\)/);
+    assert.equal(A.buildClaimParams('t', 'now', [], null)[6], false);
+    process.env.EMERGENCY_HALT_MODE = 'off';
+    assert.equal(A.buildClaimParams('t', 'now', [], null)[6], true);
     delete process.env.EMERGENCY_HALT_MODE;
   });
 

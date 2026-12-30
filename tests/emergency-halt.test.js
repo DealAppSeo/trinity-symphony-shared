@@ -109,7 +109,6 @@ async function main() {
     throw new Error('pooler died right after');
   }));
   assert.strictEqual((await readHalt()).halted, true, 'first read should halt');
-  halt.bustHaltCache();
   const sticky = await readHalt();
   assert.strictEqual(sticky.halted, true, 'halt must survive a failed read');
   assert.strictEqual(sticky.source, 'error_sticky');
@@ -124,9 +123,9 @@ async function main() {
     return [{ emergency_halt: false }];
   }));
   assert.strictEqual((await readHalt()).halted, true);
-  phase = 'error'; halt.bustHaltCache();
+  phase = 'error';
   assert.strictEqual((await readHalt()).halted, true);
-  phase = 'ok'; halt.bustHaltCache();
+  phase = 'ok';
   assert.strictEqual((await readHalt()).halted, false, 'a successful false must resume');
   console.log('  ok  only a successful read of false resumes');
 
@@ -194,17 +193,13 @@ async function main() {
   assert.strictEqual(offQ.state.calls, 0, 'off must not even query');
   console.log('  ok  shadow reads-but-does-not-park; off does not read at all');
 
-  // ── 9. THE CACHE ACTUALLY CACHES (and busts) ──────────────────────────────
+  // ── 9. NOTHING IS CACHED ──────────────────────────────────────────────────
   reset('enforce');
   const cq = fakeQuery(() => [{ emergency_halt: false }]);
   halt.__setQueryImplForTests(cq);
   await readHalt(); await readHalt(); await readHalt();
-  assert.strictEqual(cq.state.calls, 1, `expected 1 db call, got ${cq.state.calls}`);
-  assert.strictEqual((await readHalt()).source, 'cache');
-  halt.bustHaltCache();
-  await readHalt();
-  assert.strictEqual(cq.state.calls, 2, 'bustHaltCache must force a fresh read');
-  console.log('  ok  cache holds within the window and busts on demand');
+  assert.strictEqual(cq.state.calls, 3, 'every check must read the database');
+  console.log('  ok  every check reads the database');
 
   reset(undefined);
   halt.__resetForTests();
