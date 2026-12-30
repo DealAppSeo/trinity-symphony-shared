@@ -115,6 +115,10 @@ jobs:
           # Peer-verify HMAC: PEER_VERIFY_HMAC_SECRET only; unset => refuse to post and say so at boot.
           # It used to fall back to <AGENT>_PRIVATE_KEY, a wallet signing key used as an HMAC secret.
           node tests/peerVerifyHmacKey.test.js
+          # Reviewing a claim: the claim is fenced data, only the reviewer's own final verdict line counts (anything
+          # else is not checked), and the reviewer has no tools and saves nothing. TASK_TEXT_FENCE=on (default off) fences
+          # ordinary task text too.
+          node tests/verifier-prompt-boundary.test.js
           node tests/provenance.test.js
           node tests/pulseCheckExecutor.test.js
           # P0 Contain: updateReputation is inert unless TRINITY_REPUTATION_WRITES === 'true'.
