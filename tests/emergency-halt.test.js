@@ -6,8 +6,8 @@
 // The properties asserted here are the ones that decide whether the switch is
 // trustworthy in an incident, not merely present:
 //   - it cannot be typo'd into being disabled (fail-closed mode parser)
-//   - a flaky database can neither START a halt nor LIFT one
-//   - a missing column is inert (safe to deploy before/without the DDL)
+//   - a flag that cannot be read parks the caller, and a read failure never LIFTS a halt
+//   - a missing row or column is unreadable, not "running" (tests/halt-fail-closed.test.js has the attacks)
 //   - the read is BOUNDED (a hung DB must not wedge the loop it protects)
 //   - shadow mode does not park, and says so honestly
 'use strict';
@@ -85,20 +85,20 @@ async function main() {
   assert.strictEqual(await shouldParkForHalt('t'), true);
   console.log('  ok  false => run, true => park');
 
-  // A missing singleton row is NOT a halt (config absent, not set).
+  // A missing singleton row is unknown, so it parks: deleting the row must not be a way to run.
   reset('enforce');
   halt.__setQueryImplForTests(fakeQuery(() => []));
-  assert.strictEqual((await readHalt()).halted, false);
-  console.log('  ok  no row => not halted');
+  assert.deepStrictEqual(await readHalt(), { halted: true, source: 'unreadable' });
+  console.log('  ok  no row => parks as unreadable');
 
-  // ── 4. A READ ERROR CAN NEVER *START* A HALT ──────────────────────────────
+  // ── 4. A READ ERROR PARKS (it used to fail open) ──────────────────────────
   reset('enforce');
   halt.__setQueryImplForTests(fakeQuery(() => { throw new Error('pooler unreachable'); }));
-  const openRes = await readHalt();
-  assert.strictEqual(openRes.halted, false);
-  assert.strictEqual(openRes.source, 'error_open');
-  assert.strictEqual(await shouldParkForHalt('t'), false);
-  console.log('  ok  read error fails OPEN (a flaky DB cannot park the fleet)');
+  const closedRes = await readHalt();
+  assert.strictEqual(closedRes.halted, true);
+  assert.strictEqual(closedRes.source, 'error_closed');
+  assert.strictEqual(await shouldParkForHalt('t'), true);
+  console.log('  ok  read error fails CLOSED');
 
   // ── 5. A READ ERROR CAN NEVER *LIFT* A HALT (sticky) ──────────────────────
   // This is the one that matters most: an operator pulls the switch DURING an
@@ -130,7 +130,7 @@ async function main() {
   assert.strictEqual((await readHalt()).halted, false, 'a successful false must resume');
   console.log('  ok  only a successful read of false resumes');
 
-  // ── 6. MISSING COLUMN IS INERT ────────────────────────────────────────────
+  // ── 6. MISSING COLUMN OR TABLE PARKS ──────────────────────────────────────
   for (const err of [
     Object.assign(new Error('boom'), { code: '42703' }),
     Object.assign(new Error('boom'), { code: '42P01' }),
@@ -140,10 +140,10 @@ async function main() {
     reset('enforce');
     halt.__setQueryImplForTests(fakeQuery(() => { throw err; }));
     const r = await readHalt();
-    assert.strictEqual(r.halted, false);
-    assert.strictEqual(r.source, 'missing_column', `expected missing_column for ${err.code || err.message}`);
+    assert.strictEqual(r.halted, true);
+    assert.strictEqual(r.source, 'error_closed', `expected error_closed for ${err.code || err.message}`);
   }
-  console.log('  ok  missing column/table => inert (safe before/without the DDL)');
+  console.log('  ok  missing column/table => parks');
 
   // ── 7. THE READ IS BOUNDED ────────────────────────────────────────────────
   // A hung database must not wedge the loop this switch protects. The engine
@@ -176,9 +176,9 @@ async function main() {
     clearTimeout(watchdogTimer);
   }
   const elapsed = Date.now() - t0;
-  assert.strictEqual(hung.halted, false, 'a hung read must fail open, not hang');
+  assert.strictEqual(hung.halted, true, 'a hung read must park, not hang');
   assert.ok(elapsed < ceiling, `read took ${elapsed}ms, expected < ${ceiling}ms`);
-  console.log(`  ok  hung read bounded at ${elapsed}ms (ceiling ${halt.TIMEOUT_MS}ms) and fails open`);
+  console.log(`  ok  hung read bounded at ${elapsed}ms (ceiling ${halt.TIMEOUT_MS}ms) and parks`);
 
   // ── 8. SHADOW DOES NOT PARK; OFF DOES NOT EVEN READ ───────────────────────
   reset('shadow');
