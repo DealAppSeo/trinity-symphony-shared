@@ -24,6 +24,8 @@ Object.assign(require.cache[PG_PATH], {
   filename: PG_PATH, path: path.dirname(PG_PATH), loaded: true,
   exports: { getPgPool: () => { throw new Error('no pg in this test'); }, pgQuery: async () => [], pgPing: async () => ({ ok: true }), closePgPool: async () => {} },
 });
+// The emergency-halt flag reads as "running" here; an unreadable flag would park every path under test.
+require('../lib/emergency-halt').__setQueryImplForTests(async () => [{ emergency_halt: false }]);
 const A = require('../lib/ConstitutionalAgentV4');
 const toolbelt = require('../lib/swarm-toolbelt');
 
