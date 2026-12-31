@@ -25,6 +25,8 @@ Object.assign(require.cache[PG_PATH], {
 
 const ORIG = { log: console.log, warn: console.warn, error: console.error, env: { ...process.env }, fetch: global.fetch };
 const A = require('../lib/ConstitutionalAgentV4');
+// The emergency-halt flag reads as "running" here; an unreadable flag would park every path under test.
+require('../lib/emergency-halt').__setQueryImplForTests(async () => [{ emergency_halt: false }]);
 const freeTier = require('../lib/free-tier-gate');
 
 const ANSWER = '# Report\nVirtue: truth. ' + 'The README names the install command and the test command. '.repeat(8);

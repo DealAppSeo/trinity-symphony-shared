@@ -30,6 +30,7 @@ Object.assign(require.cache[PG_PATH], {
 });
 
 const A = require('../lib/ConstitutionalAgentV4');
+require('../lib/emergency-halt').__setQueryImplForTests(async () => [{ emergency_halt: false }]);
 const freeTier = require('../lib/free-tier-gate');
 
 const GROQ_KEY = 'gsk_testkeyAAAAAAAAAAAAAAAA';

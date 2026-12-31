@@ -24,6 +24,8 @@ Object.assign(require.cache[PG_PATH], {
 });
 
 const A = require('../lib/ConstitutionalAgentV4');
+// The emergency-halt flag reads as "running" here; an unreadable flag would park every path under test.
+require('../lib/emergency-halt').__setQueryImplForTests(async () => [{ emergency_halt: false }]);
 
 const ORIG_ENV = { ...process.env };
 const ORIG_FETCH = global.fetch;

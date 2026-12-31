@@ -9,6 +9,8 @@
 const assert = require('node:assert/strict');
 const { declaredNotChecked, notCheckedMode } = require('../lib/declared-not-checked');
 const A = require('../lib/ConstitutionalAgentV4');
+// The emergency-halt flag reads as "running" here; an unreadable flag would park every path under test.
+require('../lib/emergency-halt').__setQueryImplForTests(async () => [{ emergency_halt: false }]);
 const ORIG = { log: console.log, warn: console.warn, error: console.error, env: { ...process.env } };
 
 // Task 438321's answer, verbatim from trinity_tasks.result (trinity-hdm, groq openai/gpt-oss-20b).

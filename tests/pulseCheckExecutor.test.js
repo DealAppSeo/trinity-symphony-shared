@@ -26,6 +26,8 @@ process.env.UPSTASH_REDIS_REST_URL = process.env.UPSTASH_REDIS_REST_URL || 'http
 process.env.UPSTASH_REDIS_REST_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || 'test-token';
 
 const ConstitutionalAgentV4 = require('../lib/ConstitutionalAgentV4');
+// The emergency-halt flag reads as "running" here; an unreadable flag would park every path under test.
+require('../lib/emergency-halt').__setQueryImplForTests(async () => [{ emergency_halt: false }]);
 
 // --- Chainable supabase mock --------------------------------------------------
 // Records every (table, op) and resolves reads from `seed[table]`, inserts into

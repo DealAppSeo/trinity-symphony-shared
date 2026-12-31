@@ -17,6 +17,8 @@
 
 const assert = require('node:assert/strict');
 const A = require('../lib/ConstitutionalAgentV4');
+// The emergency-halt flag reads as "running" here; an unreadable flag would park every path under test.
+require('../lib/emergency-halt').__setQueryImplForTests(async () => [{ emergency_halt: false }]);
 const dc = require('../lib/delivery-contract');
 
 const SUMMARY = 'Done. The results have been saved as a report.';
