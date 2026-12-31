@@ -180,3 +180,5 @@ jobs:
           # http_get re-checks every redirect hop (https, exact host, no IP literal, no private
           # address after DNS), stops after 3 redirects; an off-list or metadata hop is never contacted.
           node tests/swarm-toolbelt-redirect.test.js
+          # No agent gains a tool, an argument or a reachable host without approval by name.
+          node tests/approved-tools.test.js
