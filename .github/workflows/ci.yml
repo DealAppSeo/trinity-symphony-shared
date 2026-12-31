@@ -133,6 +133,9 @@ jobs:
           # version came to cover 3 of 14 loops).
           node tests/emergency-halt.test.js
           node tests/emergency-halt-coverage.test.js
+          # An unreadable halt flag parks the agent (it used to fail open), and a halt pulled mid-task stops
+          # the tool call, the save, the verdict post, the finished-task write and the spawn.
+          node tests/halt-fail-closed.test.js
           # Chamber stubs, each default-OFF (shadow logs only): C1 kill switch (halted => the
           # toolbelt makes no fetch), C2 egressFetch default-deny, C4 worm brake (a self-copying
           # task stops at generation 4; every V4 task insert asks the brake first).

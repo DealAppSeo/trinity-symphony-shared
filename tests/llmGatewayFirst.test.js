@@ -27,6 +27,7 @@ Object.assign(require.cache[PG_PATH], {
 });
 
 const A = require('../lib/ConstitutionalAgentV4');
+require('../lib/emergency-halt').__setQueryImplForTests(async () => [{ emergency_halt: false }]);
 const { gatewayHop } = require('../lib/llm-gateway');
 
 const ORIG_ENV = { ...process.env };

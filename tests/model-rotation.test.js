@@ -21,6 +21,7 @@ Object.assign(require.cache[PG_PATH], {
 
 const ORIG = { log: console.log, warn: console.warn, error: console.error, env: { ...process.env }, fetch: global.fetch };
 const A = require('../lib/ConstitutionalAgentV4');
+require('../lib/emergency-halt').__setQueryImplForTests(async () => [{ emergency_halt: false }]);
 const gate = require('../lib/free-tier-gate');
 
 const ROSTER = ['trinity-orch', 'trinity-w3c', 'trinity-shofet', 'trinity-torch', 'trinity-veritas', 'trinity-gcm',
@@ -99,7 +100,9 @@ async function run() {
       await agent(name, ['groq', 'openrouter', 'nvidia']).callLLM('q');
       return hosts[0];
     };
-    assert.deepEqual(await Promise.all(['trinity-orch', 'trinity-w3c', 'trinity-shofet'].map(firstHost)), ['api.groq.com', 'api.groq.com', 'api.groq.com']);
+    const off = []; // one at a time: firstHost replaces the global fetch
+    for (const n of ['trinity-orch', 'trinity-w3c', 'trinity-shofet']) off.push(await firstHost(n));
+    assert.deepEqual(off, ['api.groq.com', 'api.groq.com', 'api.groq.com']);
     process.env.FREE_ROTATE_BY_AGENT = 'on';
     const on = [];
     for (const n of ['trinity-orch', 'trinity-w3c', 'trinity-shofet']) on.push(await firstHost(n));

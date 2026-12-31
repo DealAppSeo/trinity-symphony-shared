@@ -14,6 +14,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const A = require('../lib/ConstitutionalAgentV4');
+// The emergency-halt flag reads as "running" here; an unreadable flag would park every path under test.
+require('../lib/emergency-halt').__setQueryImplForTests(async () => [{ emergency_halt: false }]);
 
 /** A single row, and an update chain that really applies its filters. */
 function db(row) {

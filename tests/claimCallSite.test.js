@@ -123,7 +123,7 @@ async function run() {
     process.env.MAX_TASK_CLAIMS = '7';
     await agent().getNextTask();
     const { params } = calls[0];
-    assert.equal(params.length, 6, 'CLAIM_SQL binds $1..$6; a short array is a fleet-wide outage');
+    assert.equal(params.length, 7, 'CLAIM_SQL binds $1..$7; a short array is a fleet-wide outage');
     assert.equal(params[5], 7, 'the cap bind must carry the configured cap, not a default or a sentinel');
   });
 
@@ -132,9 +132,9 @@ async function run() {
     // coordinated removal of BOTH $6 and its bind satisfies. Pinning 6 as a literal here is what
     // makes that mutation visible, so the two files fail for different reasons on purpose.
     const highest = Math.max(...[...A.CLAIM_SQL.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));
-    assert.equal(highest, 6, 'CLAIM_SQL must bind exactly $1..$6 — changing this is a deliberate act');
+    assert.equal(highest, 7, 'CLAIM_SQL must bind exactly $1..$7 — changing this is a deliberate act');
     await agent().getNextTask();
-    assert.equal(calls[0].params.length, 6);
+    assert.equal(calls[0].params.length, 7);
   });
 
   await test('every bind position carries the value the SQL expects at that position', async () => {

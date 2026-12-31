@@ -23,6 +23,7 @@ Object.assign(require.cache[PG_PATH], {
 const ORIG = { log: console.log, warn: console.warn, error: console.error, env: { ...process.env }, fetch: global.fetch };
 delete process.env.NVIDIA_MODEL; delete process.env.CEREBRAS_MODEL; // the defaults are what this file checks
 const A = require('../lib/ConstitutionalAgentV4');
+require('../lib/emergency-halt').__setQueryImplForTests(async () => [{ emergency_halt: false }]);
 const freeTier = require('../lib/free-tier-gate');
 
 function agent(providers) {

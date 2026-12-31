@@ -220,7 +220,7 @@ async function run() {
     const params = A.buildClaimParams('trinity-test', new Date().toISOString(), [], null);
     assert.equal(params.length, highest,
       `CLAIM_SQL binds up to $${highest} but buildClaimParams supplies ${params.length}`);
-    assert.equal(params[highest - 1], A.maxTaskClaims(), 'the cap must be the last bind');
+    assert.equal(params[5], A.maxTaskClaims(), '$6 = the cap');
     assert.ok(params.every((p) => p !== undefined), 'an undefined bind is a runtime query error');
   });
 
