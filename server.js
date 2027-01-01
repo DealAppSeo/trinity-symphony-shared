@@ -5,10 +5,13 @@
  */
 
 require('dotenv').config();
-const ConstitutionalAgent = require('./lib/ConstitutionalAgentV4');
 
 const rawName = process.env.AGENT_NAME;
 const agentName = rawName || 'trinity-orch';
+
+// Shared daily spending limit. Before the agent loads, so nothing can hold on to the unwrapped fetch. Off unless SPEND_GUARD=on.
+require('./lib/spend-guard').installSpendGuard({ service: 'T12 agents', agent: agentName });
+const ConstitutionalAgent = require('./lib/ConstitutionalAgentV4');
 
 console.log(`[BOOT] 🚀 AGENT_NAME: ${agentName} (Source: ${rawName ? 'Environment' : 'Default/Fallback'})`);
 

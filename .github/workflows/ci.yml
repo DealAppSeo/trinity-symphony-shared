@@ -43,6 +43,7 @@ jobs:
           node -c lib/free-token-breaker.js
           node -c lib/openrouter-allowance.js
           node -c lib/case-pool.js
+          node -c lib/spend-guard.js
           node -c lib/artifactGuard.js
           node -c lib/substance-gate-client.js
           node -c lib/declared-not-checked.js
@@ -86,6 +87,9 @@ jobs:
           # Free first: paid hosts asked last, a missing model retried instead of dropped, a second free maker, and
           # OpenRouter's own daily count shared with the fact checks. Every setting off => unchanged.
           node tests/free-first-order.test.js
+          # SPEND_GUARD: off => fetch is untouched; on => a paid call is reserved and texted before it leaves, and is not
+          # sent when the limit is used up, the price is unknown, or the limit or the text cannot be reached.
+          node tests/spend-guard.test.js
           # Model diversity: FREE_ROTATE_BY_AGENT=on spreads first choices 4/4/4 by roster index (off by
           # default: unchanged); gateway answers record the provider LiteLLM routed to.
           node tests/model-rotation.test.js
