@@ -6,14 +6,16 @@
  *
  *   node scripts/ops/new-agent-db-tokens.js trinity-mel trinity-apm [--days 365] [--apply]
  *
- * Needs SUPABASE_JWT_SECRET in this terminal only (Supabase dashboard, Project Settings, JWT Keys), and the
- * Railway command line tool, signed in and linked to the fleet's project. Without --apply it only says what it
- * would do. With it, each token goes straight to that agent's Railway service as AGENT_DB_TOKEN and is never
- * printed or saved. The SQL that switches the agents on is printed: run it in the Supabase SQL editor before
- * the agents' next deploy. Nothing redeploys by itself.
+ * Needs AGENT_SIGNING_KEY_FILE, the path to an ES256 private key made with
+ * `supabase gen signing-key --algorithm ES256` and imported in the Supabase dashboard (Project Settings, JWT
+ * Keys), and the Railway command line tool, signed in and linked to the fleet's project. Keep the key file off
+ * every server. Without --apply it only says what it would do. With it, each token goes straight to that
+ * agent's Railway service as AGENT_DB_TOKEN and is never printed or saved. The SQL that switches the agents on
+ * is printed: run it in the Supabase SQL editor before the agents' next deploy. Nothing redeploys by itself.
  * Running it again replaces the tokens. The old ones stop working as soon as the new SQL runs.
  */
 const crypto = require('node:crypto');
+const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
 
 // Strict, because Windows runs the Railway tool through a shell.
@@ -24,13 +26,21 @@ function railway(args, input) {
   return r.status ?? 1;
 }
 
-function sign(claims, secret) {
+/** The signing key, or null if the file is missing or is not a private ES256 key with an id. */
+function readKey(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+}
+const usable = (key) => Boolean(key && key.kty === 'EC' && key.crv === 'P-256' && key.d && key.kid);
+
+function sign(claims, jwk) {
   const part = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const body = `${part({ alg: 'HS256', typ: 'JWT' })}.${part(claims)}`;
-  return `${body}.${crypto.createHmac('sha256', secret).update(body).digest('base64url')}`;
+  const body = `${part({ alg: 'ES256', kid: jwk.kid, typ: 'JWT' })}.${part(claims)}`;
+  const { kty, crv, x, y, d } = jwk;
+  const key = crypto.createPrivateKey({ key: { kty, crv, x, y, d }, format: 'jwk' });
+  return `${body}.${crypto.sign('sha256', Buffer.from(body), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
 }
 
-function run(argv, { exec = railway, print = console.log, secret = process.env.SUPABASE_JWT_SECRET, now = Date.now() } = {}) {
+function run(argv, { exec = railway, print = console.log, key = readKey(process.env.AGENT_SIGNING_KEY_FILE), now = Date.now() } = {}) {
   const args = argv.filter((a) => a !== '--apply');
   const at = args.indexOf('--days');
   const days = at === -1 ? 365 : Number(args.splice(at, 2)[1]);
@@ -43,13 +53,13 @@ function run(argv, { exec = railway, print = console.log, secret = process.env.S
     print('Nothing was changed. Add --apply to do it.');
     return 0;
   }
-  if (!secret || secret.length < 32) { print('SUPABASE_JWT_SECRET is missing or too short. Nothing was changed.'); return 2; }
+  if (!usable(key)) { print('AGENT_SIGNING_KEY_FILE does not point to an ES256 private key with a kid. Nothing was changed.'); return 2; }
   const sql = [];
   let failed = null;
   const iat = Math.floor(now / 1000);
   for (const name of args) {
     const jti = crypto.randomUUID();
-    const token = sign({ role: `fleet_${name.replace(/-/g, '_')}`, jti, iat, exp: iat + days * 86_400 }, secret);
+    const token = sign({ role: `fleet_${name.replace(/-/g, '_')}`, jti, iat, exp: iat + days * 86_400 }, key);
     if (exec(['variable', 'set', 'AGENT_DB_TOKEN', '--stdin', '--service', name, '--skip-deploys'], token) !== 0) { failed = name; break; }
     sql.push(`UPDATE public.fleet_agents SET credential_id = '${jti}', enabled = true WHERE agent_name = '${name}';`);
     print(`Stored a new token on ${name}.`);

@@ -12,13 +12,14 @@ const http = require('node:http');
 const path = require('node:path');
 const { run: makeTokens } = require('../scripts/ops/new-agent-db-tokens');
 
-const SECRET = 'synthetic-secret-for-tests-only-0123456789';
+const PAIR = require('node:crypto').generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const KEY = { ...PAIR.privateKey.export({ format: 'jwk' }), kid: 'synthetic-test-key', alg: 'ES256' };
 const ORIG = { ...process.env };
 const SHARED = ['DATABASE_URL', 'SUPABASE_DB_URL', 'SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SERVICE_KEY', 'SUPABASE_KEY'];
 
 function tokenFor(name, opts = {}) {
   let token; const out = [];
-  assert.equal(makeTokens([name, '--apply'], { secret: SECRET, print: (l) => out.push(l), exec: (_a, v) => { token = v; return 0; }, ...opts }), 0);
+  assert.equal(makeTokens([name, '--apply'], { key: KEY, print: (l) => out.push(l), exec: (_a, v) => { token = v; return 0; }, ...opts }), 0);
   return { token, out };
 }
 
@@ -151,18 +152,22 @@ function tokenFor(name, opts = {}) {
   await test('the token script stores each token on its own service and prints none', () => {
     const sent = []; const out = [];
     const print = (l) => out.push(l);
-    assert.equal(makeTokens(['trinity-mel', 'trinity-apm'], { secret: SECRET, print, exec: () => assert.fail('must not run') }), 0);
-    assert.equal(makeTokens(['trinity-mel', 'trinity-apm', '--days', '30', '--apply'], { secret: SECRET, print, exec: (a, v) => { sent.push([a[5], v]); return 0; } }), 0);
+    assert.equal(makeTokens(['trinity-mel', 'trinity-apm'], { key: KEY, print, exec: () => assert.fail('must not run') }), 0);
+    assert.equal(makeTokens(['trinity-mel', 'trinity-apm', '--days', '30', '--apply'], { key: KEY, print, exec: (a, v) => { sent.push([a[5], v]); return 0; } }), 0);
     assert.deepEqual(sent.map((s) => s[0]), ['trinity-mel', 'trinity-apm']);
     for (const [name, value] of sent) {
-      const c = JSON.parse(Buffer.from(value.split('.')[1], 'base64url'));
+      const [head, body, sig] = value.split('.');
+      const c = JSON.parse(Buffer.from(body, 'base64url'));
+      assert.deepEqual(JSON.parse(Buffer.from(head, 'base64url')), { alg: 'ES256', kid: KEY.kid, typ: 'JWT' });
+      assert.ok(require('node:crypto').verify('sha256', Buffer.from(`${head}.${body}`), { key: PAIR.publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url')));
       assert.equal(c.role, `fleet_${name.replace('-', '_')}`); assert.equal(c.exp - c.iat, 30 * 86_400);
       assert.ok(out.join('\n').includes(`credential_id = '${c.jti}', enabled = true WHERE agent_name = '${name}'`));
       assert.ok(!out.join('\n').includes(value));
     }
-    for (const bad of [[], ['mel'], ['trinity-mel', 'trinity-mel'], ['trinity-mel;rm'], ['trinity-mel', '--days', '0']]) assert.equal(makeTokens([...bad, '--apply'], { secret: SECRET, print, exec: () => assert.fail('must not run') }), 2);
-    assert.equal(makeTokens(['trinity-mel', '--apply'], { secret: 'short', print, exec: () => assert.fail('must not run') }), 2);
-    assert.equal(makeTokens(['trinity-mel', 'trinity-apm', '--apply'], { secret: SECRET, print, exec: (a) => (a[5] === 'trinity-apm' ? 1 : 0) }), 1);
+    for (const bad of [[], ['mel'], ['trinity-mel', 'trinity-mel'], ['trinity-mel;rm'], ['trinity-mel', '--days', '0']]) assert.equal(makeTokens([...bad, '--apply'], { key: KEY, print, exec: () => assert.fail('must not run') }), 2);
+    for (const key of [null, 'an old shared secret', { ...KEY, d: undefined }, { ...KEY, kid: '' }, { ...KEY, crv: 'P-384' }]) assert.equal(makeTokens(['trinity-mel', '--apply'], { key, print, exec: () => assert.fail('must not run') }), 2);
+    assert.ok(!out.join('\n').includes(KEY.d));
+    assert.equal(makeTokens(['trinity-mel', 'trinity-apm', '--apply'], { key: KEY, print, exec: (a) => (a[5] === 'trinity-apm' ? 1 : 0) }), 1);
   });
 
   api.close();
