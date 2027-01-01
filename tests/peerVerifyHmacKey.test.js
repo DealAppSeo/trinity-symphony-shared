@@ -38,6 +38,7 @@ async function run() {
     process.env = { ...ORIG_ENV, REPID_API_URL: 'https://engine.example', REPID_API_KEY: 'repid-test' };
     delete process.env.PEER_VERIFY_HMAC_SECRET;
     delete process.env.TRUSTRAILS_HMAC_SECRET;
+    delete process.env.AGENT_VOTE_KEY;
     try {
       await fn();
       console.log(`  ok ${name}`);
@@ -69,6 +70,42 @@ async function run() {
     global.fetch = async () => { called = true; return { ok: true, status: 200, json: async () => ({}) }; };
     await assert.rejects(agent()._postPeerVerdict(42, 'verified'), /PEER_VERIFY_HMAC_SECRET is not set/);
     assert.equal(called, false, 'a verdict must not be POSTed without the HMAC secret');
+  });
+
+  const ID = 'aaaaaaaa-bbbb-4ccc-8ddd-000000000001';
+  const pair = crypto.generateKeyPairSync('ed25519');
+  const ownKey = `${ID}.${pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')}`;
+
+  await test('with its own key, signs text that names the voter, and never uses the shared secret', async () => {
+    process.env.AGENT_VOTE_KEY = ownKey;
+    process.env.PEER_VERIFY_HMAC_SECRET = 'hmac-test';
+    let body;
+    global.fetch = async (url, init) => { body = JSON.parse(init.body); return { ok: true, status: 200, json: async () => ({}) }; };
+    await agent()._postPeerVerdict(42, 'verified');
+    const text = `v2:42:${ID}:${body.verifier_response_id}:verified`;
+    assert.match(body.signature, /^[0-9a-f]{128}$/);
+    assert.equal(crypto.verify(null, Buffer.from(text), pair.publicKey, Buffer.from(body.signature, 'hex')), true);
+    assert.equal(body.verifier_agent_id, ID);
+  });
+
+  await test('with its own key, needs no shared secret', async () => {
+    process.env.AGENT_VOTE_KEY = ownKey;
+    global.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
+    assert.equal((await agent()._postPeerVerdict(42, 'verified')).ok, true);
+    assert.equal(A.peerVerifyHmacBootLine('trinity-mel'), null);
+  });
+
+  await test('a damaged own key refuses: no fallback to the shared secret, and the value is never repeated', async () => {
+    const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+    let called = false;
+    global.fetch = async () => { called = true; return { ok: true, status: 200, json: async () => ({}) }; };
+    for (const bad of ['oops-secret-looking', `${ID}.oops-secret-looking`, ownKey.slice(37), ownKey.toUpperCase(), `${ID}.${rsa}`, ' ']) {
+      process.env.AGENT_VOTE_KEY = bad;
+      process.env.PEER_VERIFY_HMAC_SECRET = 'hmac-test';
+      await assert.rejects(agent()._postPeerVerdict(42, 'verified'), (e) => /AGENT_VOTE_KEY is not valid/.test(e.message) && !e.message.includes('secret-looking'));
+      assert.match(A.peerVerifyHmacBootLine('trinity-mel'), /AGENT_VOTE_KEY is not valid/);
+    }
+    assert.equal(called, false);
   });
 
   await test('the signing code names no *_PRIVATE_KEY or TRUSTRAILS fallback', async () => {
