@@ -38,7 +38,7 @@ function fakeDb() {
       update: (row) => { let id; const chain = { eq: (c, v) => { if (c === 'id') { id = v; updates.push({ table, id, row }); } return chain; }, select: async () => ({ data: [{ id }], error: null }), then: (ok) => ok({ error: null }) }; return chain; },
       select: () => ({ eq: (_c, id) => ({ maybeSingle: async () => ({ data: artifacts.get(id) || null, error: null }) }) }),
       insert: (row) => {
-        inserts.push({ table, row });
+        inserts.push({ table, row, released: updates.some((u) => u.row.claimed_by === null) });
         return {
           select: () => ({
             single: async () => {
@@ -145,6 +145,8 @@ async function run() {
     const db = await legacy({ output: long }, plainTask(6));
     assert.ok(statusWrites(db, 6).some((r) => r.status === 'pending_clarification'), 'low belief escalation still applies to other tasks');
     assert.equal(questionArtifacts(db).length, 1);
+    // With its own database login an agent can only save into a task it holds.
+    assert.equal(db.inserts.find((i) => i.table === 'trinity_artifacts').released, false, 'the question is saved before the task is let go');
   });
 
   // ── contract path (mel, ESCALATION_CONTRACT=true) ──
