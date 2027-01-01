@@ -40,6 +40,7 @@ jobs:
           node -c lib/swarm-toolbelt.js
           node -c lib/llm-gateway.js
           node -c lib/free-token-breaker.js
+          node -c lib/openrouter-allowance.js
           node -c lib/case-pool.js
           node -c lib/artifactGuard.js
           node -c lib/substance-gate-client.js
@@ -79,6 +80,9 @@ jobs:
           # Fallbacks: 402/410 demote like 401/404 (together out of credit, nvidia model retired); the
           # nvidia default is a live model; a caller can send a request with no tools at all.
           node tests/provider-fallbacks.test.js
+          # Free first: paid hosts asked last, a missing model retried instead of dropped, a second free maker, and
+          # OpenRouter's own daily count shared with the fact checks. Every setting off => unchanged.
+          node tests/free-first-order.test.js
           # Model diversity: FREE_ROTATE_BY_AGENT=on spreads first choices 4/4/4 by roster index (off by
           # default: unchanged); gateway answers record the provider LiteLLM routed to.
           node tests/model-rotation.test.js
