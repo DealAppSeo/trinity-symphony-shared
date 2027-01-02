@@ -19,7 +19,7 @@ const SETTINGS = ['ASK_LAST_PROVIDERS', 'RETRY_MISSING_AFTER_MIN', 'OPENROUTER_K
   'FREE_ROTATE_BY_AGENT', 'ENGINE_LLM_PROXY', 'SEAN_PAID_LOOP', 'ALLOW_PAID', 'DATA_SHARE_PROVIDERS', 'COST_MODE', 'JUDGE_MODEL_FIRST', 'NVIDIA_MODEL', 'CEREBRAS_MODEL', 'ZAI_MODEL'];
 for (const k of SETTINGS) delete process.env[k];
 process.env.OPENROUTER_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
-process.env.OPENROUTER_BACKUP_MODEL = 'z-ai/glm-5.3:free'; // read when the agent file loads
+process.env.OPENROUTER_BACKUP_MODEL = 'z-ai/glm-5.3:free, google/gemma-4-31b-it:free, paid/model'; // read when the agent file loads
 for (const k of ['GROQ', 'CEREBRAS', 'OPENROUTER', 'NVIDIA']) process.env[`${k}_API_KEY`] = 'test-not-a-key';
 
 const A = require('../lib/ConstitutionalAgentV4');
@@ -128,6 +128,31 @@ const hosts = () => asked.map((a) => a.split('|')[0]);
     await allowance.refresh({ env, now: t });
     assert.equal(allowance.held({ env, now: t }), true);
     assert.equal(allowance.held({ env, now: t + 3 * 60000 }), false);
+  });
+
+  await test('a check that may not use Nemotron: GLM is busy, so the next free maker answers, not Cerebras', async () => {
+    process.env.ASK_LAST_PROVIDERS = 'groq,cerebras';
+    const all = [...ALL, 'openrouter3'];
+    down['z-ai/glm-5.3:free'] = { status: 429, text: 'z-ai/glm-5.3:free is temporarily rate-limited upstream' };
+    const r = await agent(all).callLLM('hi', { avoidModels: ['nemotron', 'nvidia'] });
+    assert.deepEqual(asked, ['openrouter.ai|z-ai/glm-5.3:free', 'openrouter.ai|google/gemma-4-31b-it:free']);
+    assert.equal(r.provider, 'openrouter');
+    assert.equal(bodies.at(-1).reasoning, undefined); // only GLM is told to think less
+    asked = []; down['google/gemma-4-31b-it:free'] = down['openai/gpt-oss-20b'] = { status: 503 };
+    await agent(all).callLLM('hi', { avoidModels: ['nemotron', 'nvidia'] });
+    assert.equal(hosts().at(-1), 'api.cerebras.ai'); // still the last resort
+  });
+
+  await test('backup models: free ones only, no repeats, at most four; each is covered by the account-wide rules', async () => {
+    const of = (v) => gate.backupModels({ OPENROUTER_BACKUP_MODEL: v });
+    assert.deepEqual(of('a/x:free, b/y, a/x:free,c/z:free'), ['a/x:free', 'c/z:free']);
+    assert.deepEqual(of('1:free,2:free,3:free,4:free,5:free').length, 4);
+    for (const v of ['', undefined, 'z-ai/glm-5.3', ',']) assert.deepEqual(of(v), []);
+    gate.markExhausted('openrouter3', new Date(), 'HTTP 429: Rate limit exceeded: free-models-per-day');
+    for (const s of gate.OPENROUTER_SLOTS) assert.ok(gate.isExhausted(s), s);
+    gate.resetExhaustion();
+    asked = []; await agent([...ALL, 'openrouter3']).callLLM('hi', { privateText: true });
+    assert.deepEqual(hosts(), ['api.groq.com']);
   });
 
   await test('a spent day stops both OpenRouter models; a busy minute stops one, for 90 seconds', async () => {
