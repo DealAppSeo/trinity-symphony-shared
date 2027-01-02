@@ -51,15 +51,21 @@ const test = async (name, fn) => { n++; try { await fn(); console.log('  ok ' + 
   await test('on: NEVER on a peer-review task, where the reply is the verdict (a short rejection must not become a long approval)', async () => {
     process.env.REPLY_FROM_ARTIFACT = 'on';
     const review = 'x'.repeat(1200);
-    for (const t of [{ id: 438914, task_type: 'review' }, { id: 438914, task_type: 'meta' }, { id: 438914, title: '[VERIFY] Peer review for task 7' }, { id: 438914, title: '[REVIEW] check this' }])
+    for (const t of [{ id: 438914, task_type: 'review' }, { id: 438914, task_type: 'meta' }, { id: 438914, title: '[VERIFY] Peer review for task 7' }, { id: 438914, title: '[REVIEW] check this' }, { id: 438914, title: 'Verify the sentence' }])
       assert.equal(await agent({ content: review, task_id: 438914 })._replyFromArtifact(t, 'Rejected. Details saved.'), 'Rejected. Details saved.', JSON.stringify(t));
     // control: the same reply on an ordinary task is replaced
     assert.equal(await agent({ content: review, task_id: 438914 })._replyFromArtifact({ id: 438914, task_type: 'analysis', title: 'A question' }, 'Rejected. Details saved.'), review);
+  });
+  await test('on: an ordinary title with capitals or brackets is still replaced (the review test used to match any capital in VERIFY|REVIEW)', async () => {
+    process.env.REPLY_FROM_ARTIFACT = 'on';
+    for (const title of ['Conductor: README first-screen audit (aidebate-io README.md)', 'Conductor: Every number (ERC-8004)', 'Review the VERIFY step'])
+      assert.equal(await agent({ content: ANSWER, task_id: 438914 })._replyFromArtifact({ id: 438914, task_type: 'analysis', title }, 'Done. The audit is saved as a report.'), ANSWER, title);
   });
   await test('both task paths call it, right after the known-answer step', async () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'ConstitutionalAgentV4.js'), 'utf8').replace(/\r\n/g, '\n');
     const calls = src.match(/result\.output = await this\._knownAnswerReply\(task, result\.output\);\n\s+result\.output = await this\._replyFromArtifact\(task, result\.output\);/g) || [];
     assert.equal(calls.length, 2);
+    assert.equal(src.match(/await this\._replyFromArtifact\(/g).length, 2); // once per path
   });
   console.log(`reply-from-artifact.test.js: ${n - bad}/${n} passed`);
   process.exit(bad ? 1 : 0);
